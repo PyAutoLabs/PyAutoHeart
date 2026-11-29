@@ -1,0 +1,230 @@
+name: No-Run Retime
+
+# Weekly re-time of the parked SLOW scripts (slice M2, PyAutoHeart#383).
+#
+# A `# SLOW` marker in a workspace's config/build/no_run.yaml is a claim with a
+# timestamp that nothing re-checks. This run re-checks it: every eligible SLOW
+# row is run ONCE under the 300 s smoke cap with the smoke env profile, and the
+# result is uploaded as `no-run-retime-<workspace>` (the `smoke_timings/1`
+# dataset plus the env profile it ran under). The daily census
+# (heart/checks/no_run_census.sh) joins the newest MAIN artifact back onto the
+# rows as `cap_s`, `seconds`, `passed`, `measured_at`, `env_profile` and
+# `run_url` (attached only within 14 days), which is what lets the Brain see
+# that a parked script now passes.
+#
+# Eligibility is heart/checks/no_run_retime.py's rule, not this file's: a row
+# whose reason is RAL-sized (a kill, the release cap or mode, 1800 s or more,
+# hours) is never run here — one unattended 300 s run says nothing about it —
+# and the census marks it `retime: skipped (<why>)` instead.
+#
+# A timed-out script is the MEASUREMENT (`passed: false`), not a job failure:
+# the runner exits 1 on any failure or timeout, and that exit is recorded and
+# swallowed. The artifact uploads whenever the dataset exists (`if: always()`
+# plus a hashFiles guard), so a broken run never displaces a good artifact.
+#
+# One Python leg (3.12), in the cloud, never on the laptop. Worst case is the
+# eligible scripts x 300 s plus setup: about 35-40 minutes a week today.
+#
+# Install mirrors workspace-validation.yml's mode=smoke run step: the five
+# libraries at `main`, source-shadowed via PYTHONPATH over the published
+# third-party stack, and PyAutoHands' run_python.py as the runner. `--list`
+# runs exactly the listed scripts (an allowlist bypasses no_run.yaml).
+#
+# Public repos only, so no secrets: the default token reads the workspaces'
+# no_run.yaml (contents) and this repo's own artifacts (actions).
+
+on:
+  schedule:
+    - cron: "17 2 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: no-run-retime
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      any: ${{ steps.plan.outputs.any }}
+    env:
+      HEART_STATE_DIR: ${{ github.workspace }}/.heart-state
+      NO_COLOR: "1"
+    steps:
+      - name: Checkout PyAutoHeart
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PyYAML
+        run: pip install --quiet pyyaml
+      - name: Census the no_run.yaml files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash heart/checks/no_run_census.sh
+      - name: Plan the eligible SLOW rows per workspace
+        id: plan
+        run: |
+          PYTHONPATH="$PWD" python -m heart.checks.no_run_retime plan \
+            --census "$HEART_STATE_DIR/no_run_census.json" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  retime:
+    needs: plan
+    if: needs.plan.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    # One leg per workspace, all on one Python. The matrix is the plan's
+    # `{"include": [{"workspace", "scripts"}]}` taken whole: a python axis
+    # beside a multi-entry `include` would let each entry overwrite the last.
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Checkout PyAutoHeart (the list writer)
+        uses: actions/checkout@v4
+        with:
+          path: PyAutoHeart
+      - name: Checkout PyAutoHands (run primitives)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/PyAutoHands
+          path: PyAutoHands
+      - name: Checkout ${{ matrix.workspace }}
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/${{ matrix.workspace }}
+          path: workspace
+      - name: Discard result files the workspace checkout carries
+        # A workspace repo must never ship its own test-results/ — but one did:
+        # autolens_workspace_test#311 committed a local smoke run's
+        # `*__script.json` / `.md` / `smoke_timings.json` (three stale failures,
+        # `/home/<user>` paths). The shard uploaded the whole directory, the
+        # analyze stage merged those failures into the report, and two nightly
+        # releases (2026-09-09, 2026-09-10) stopped at Stage 3 while every
+        # script that actually ran passed. The runner below writes its own
+        # reports into test-results/; anything already there arrived from git
+        # and is not evidence about this run, so it goes — loudly, one
+        # ::warning:: per file, so a leaking repo is visible in the run log
+        # rather than silently laundered. cache_state.json is kept: it is this
+        # run's sidecar (written by the cache steps), not a result. The shell
+        # is self-contained (no `${{ }}`) so tests/test_workflow_wiring.py can
+        # execute it verbatim against a planted stale file.
+        shell: bash
+        run: |
+          set -u
+          ws="${WORKSPACE_DIR:-workspace}"
+          [ -d "$ws" ] || { echo "no $ws checkout — nothing to discard"; exit 0; }
+          found=0
+          while IFS= read -r f; do
+            found=1
+            echo "::warning title=Stale result file in the workspace checkout::$f was committed to the workspace repo and is not a result of this run — discarded"
+            rm -f "$f"
+          done < <(
+            { [ -d "$ws/test-results" ] && find "$ws/test-results" -type f \
+                \( -name '*__script.json' -o -name '*__script.md' \
+                   -o -name 'smoke_timings.json' -o -name 'report.json' \) \
+                ! -name 'cache_state.json'; } ;
+            find "$ws" -path "$ws/.git" -prune -o -path "$ws/test-results" -prune \
+                -o -type f -name 'smoke_timings.json' -print
+          )
+          [ "$found" -eq 0 ] && echo "no stale result files under $ws"
+          exit 0
+      - name: Checkout libraries (main; source-shadowed via PYTHONPATH)
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -e
+          for lib in PyAutoNerves PyAutoArray PyAutoFit PyAutoGalaxy PyAutoLens; do
+            git clone --depth 1 "https://github.com/$OWNER/$lib" "libs/$lib"
+          done
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install third-party deps (libs run from source)
+        # The same set, for the same reasons, as workspace-validation.yml's
+        # mode=smoke install step; see the comments there.
+        run: |
+          pip install "autolens[optional]"
+          pip install "nufftax>=0.6.1,<0.7.0"
+          pip install "autofit[optional]"
+          pip install "tfp-nightly==0.26.0.dev20260713"
+          pip install "jax>=0.12.0,<0.13" "jaxlib>=0.12.0,<0.13"
+          python -c "import jax, jaxlib; assert jax.__version__.startswith('0.12.') and jaxlib.__version__.startswith('0.12.'), (jax.__version__, jaxlib.__version__); print('jax', jax.__version__, 'jaxlib', jaxlib.__version__)"
+      - name: Write the script list
+        # Entries matching several scripts on disk, or none, are dropped and
+        # written to retime_skips.json, which rides the artifact so the census
+        # marks those rows `retime: skipped (<why>)`.
+        env:
+          ENTRIES: ${{ toJSON(matrix.entries) }}
+        run: |
+          PYTHONPATH="$PWD/PyAutoHeart" python -m heart.checks.no_run_retime list \
+            --entries-json "$ENTRIES" --scripts-root workspace/scripts \
+            --out "$RUNNER_TEMP/retime_list.txt" \
+            --skips-out workspace/test-results/retime_skips.json
+          cat "$RUNNER_TEMP/retime_list.txt"
+      - name: Check the environment imports (a break fails the job)
+        # Same PYTHONPATH and env as the run below. Without this, a broken
+        # install makes every script exit at import in a fraction of a second,
+        # and the census would record "still slow" for what is an environment
+        # failure.
+        env:
+          JAX_ENABLE_X64: "True"
+          MPLCONFIGDIR: /tmp/matplotlib
+          # The smoke profile sets this for the scripts; without it here, a
+          # workspace minimum_library_version above source main's stale
+          # __version__ would fail the import check on no real break.
+          PYAUTO_SKIP_WORKSPACE_VERSION_CHECK: "1"
+        run: |
+          mkdir -p /tmp/matplotlib
+          LIBS="$(pwd)/libs"
+          export PYTHONPATH="$LIBS/PyAutoNerves:$LIBS/PyAutoArray:$LIBS/PyAutoFit:$LIBS/PyAutoGalaxy:$LIBS/PyAutoLens:$(pwd)/PyAutoHands/autohands:${PYTHONPATH:-}"
+          cd workspace
+          python3 -c "import autofit, autolens; print('autofit and autolens import')"
+      - name: Re-time under the 300 s smoke cap (smoke profile)
+        env:
+          BUILD_SCRIPT_TIMEOUT: "300"
+          JAX_ENABLE_X64: "True"
+          JAX_TRACEBACK_FILTERING: "off"
+          MPLCONFIGDIR: /tmp/matplotlib
+          WORKSPACE_NAME: ${{ matrix.workspace }}
+        run: |
+          mkdir -p /tmp/matplotlib
+          LIBS="$(pwd)/libs"
+          export PYTHONPATH="$LIBS/PyAutoNerves:$LIBS/PyAutoArray:$LIBS/PyAutoFit:$LIBS/PyAutoGalaxy:$LIBS/PyAutoLens:$(pwd)/PyAutoHands/autohands:${PYTHONPATH:-}"
+          cd workspace
+          # No profile flag: run_python.py then uses config/build/profile_smoke.yaml.
+          # Exit 1 means a script failed or timed out — that is the measurement
+          # (passed: false in the dataset), not a job failure.
+          set +e
+          python3 ../PyAutoHands/autohands/run_python.py "$WORKSPACE_NAME" scripts \
+            --list "$RUNNER_TEMP/retime_list.txt" --report-dir test-results
+          echo "run_python.py exited $? (recorded, not a job failure)"
+          mkdir -p test-results/env_profile
+          cp config/build/profile_smoke.yaml test-results/env_profile/ 2>/dev/null || true
+          # No dataset at all means the runner itself broke: that IS a job
+          # failure, never an empty "nothing re-timed".
+          if [ ! -f test-results/smoke_timings.json ]; then
+            echo "::error::run_python.py wrote no test-results/smoke_timings.json"
+            exit 1
+          fi
+          exit 0
+      - name: Upload no-run-retime-${{ matrix.workspace }}
+        # Only a run that produced a dataset uploads: a failed run (broken
+        # environment, no smoke_timings.json) must never displace the previous
+        # good artifact the census joins. run_python.py writes the dataset
+        # even for an empty list, so a zero-script run still uploads.
+        if: always() && hashFiles('workspace/test-results/smoke_timings.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: no-run-retime-${{ matrix.workspace }}
+          path: workspace/test-results/
+          retention-days: 30
+          if-no-files-found: warn
