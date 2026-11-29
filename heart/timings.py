@@ -838,6 +838,10 @@ def previous_unit_rows(
                             values.setdefault(nodeid, []).append(seconds)
                 baseline = dict(latest[python])
                 baseline["slowest"] = {nodeid: statistics.median(v) for nodeid, v in values.items()}
+                # The window's own observations, oldest first: the absolute
+                # budget (heart.budgets) is judged on their median WITH the
+                # current run, not on the drift baseline alone.
+                baseline["window_s"] = {nodeid: list(v) for nodeid, v in values.items()}
                 baseline["baseline_run_ids"] = [record.get("run_id") for record in records]
                 latest[python] = baseline
                 samples_by_test.update({(python, nodeid): len(v) for nodeid, v in values.items()})
@@ -852,7 +856,9 @@ def previous_unit_rows(
                 out[(repo, python, str(nodeid))] = {
                     "seconds": seconds,
                     **({"samples": samples_by_test.get((python, str(nodeid)), 1),
-                        "baseline_run_ids": record.get("baseline_run_ids", [])} if window > 1 else {}),
+                        "baseline_run_ids": record.get("baseline_run_ids", []),
+                        "window_s": list((record.get("window_s") or {}).get(nodeid) or [])}
+                       if window > 1 else {}),
                     "run_id": record.get("run_id"),
                     "run_url": str(record.get("run_url") or ""),
                     # The state this baseline was measured under, so
