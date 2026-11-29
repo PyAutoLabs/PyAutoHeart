@@ -827,3 +827,28 @@ def test_main_reads_the_closed_pr_file_and_degrades_without_it(tmp_path, monkeyp
         assert side["error"] == ""
         assert len(side["events"]) == n_events
     capsys.readouterr()
+
+
+# --- absolute budgets (heart/budgets.py, #378) --------------------------------
+def test_aggregate_gates_carry_a_stable_id_and_a_budget_record():
+    from heart import budgets
+
+    bud = budgets.validate({"gate_s": 480})
+    roll = ct.aggregate([_sidecar(900.0), _sidecar(100.0, workflow="Gate Two")],
+                        {}, "2026-11-28", "T", budgets=bud)
+    slow, quick = roll["gates"]
+    assert slow["id"] == "gate:RepoA/Gate One"
+    assert slow["budget"] == {"state": "over_budget", "budget_s": 480.0, "leave_s": 384.0,
+                              "measured_s": 900.0, "last_measured_at": "2026-11-28",
+                              "since": "2026-11-28"}
+    assert quick["budget"]["state"] == "within"
+    assert slow["state"] == "ok"  # the drift state is untouched
+    assert roll["budgets"] == bud
+
+
+def test_aggregate_gate_in_the_band_keeps_the_previous_boards_state():
+    prev = {"performance": {"over_budget": [
+        {"id": "gate:RepoA/Gate One", "since": "2026-11-20"}]}}
+    (gate,) = ct.aggregate([_sidecar(450.0)], prev, "2026-11-28", "T")["gates"]
+    assert gate["budget"]["state"] == "over_budget"
+    assert gate["budget"]["since"] == "2026-11-20"

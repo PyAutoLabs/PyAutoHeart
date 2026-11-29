@@ -1563,6 +1563,10 @@ def _performance_sections(snapshot: dict, sections: list[Section]) -> dict | Non
                 "prompt": g.get("prompt"),
                 "actions_url": g.get("actions_url") or "",
                 "spark": _gate_spark(history, f"{g.get('repo')}/{g.get('workflow')}"),
+                # The stable id and the absolute budget record (heart/budgets),
+                # only when the producer wrote them: an older snapshot's block
+                # stays byte-identical.
+                **{k: g[k] for k in ("id", "budget") if k in g},
             }
             for g in gates
         ],
@@ -1603,6 +1607,9 @@ def _performance_sections(snapshot: dict, sections: list[Section]) -> dict | Non
                                if isinstance(r, dict)],
             "errors": list(ut.get("errors") or []),
         }
+    budget_block = _budget_block(ct, st, ut)
+    if budget_block:
+        block.update(budget_block)
     epoch = record.get("epoch")
     if isinstance(epoch, dict) and epoch.get("label") and epoch.get("date"):
         # Additive, and emitted ONLY when there is a boundary in force (#208):
@@ -1613,6 +1620,148 @@ def _performance_sections(snapshot: dict, sections: list[Section]) -> dict | Non
         # changed underneath them.
         block["epoch"] = {"label": str(epoch["label"]), "date": str(epoch["date"])}
     return block
+
+
+def _budget_block(ct: dict, st: dict, ut: dict) -> dict:
+    """``over_budget`` / ``budget_exempt`` / ``budget`` for the performance block.
+
+    Additive and emitted ONLY when a producer wrote budgets (an older snapshot
+    keeps a byte-identical block). One list over all four kinds, worst first
+    by measured / budget. Advisory by construction: it is NOT a Section, so it
+    never becomes a monitoring finding, and readiness never reads it.
+    """
+    from heart import budgets as _budgets
+
+    bud = next((r.get("budgets") for r in (ct, st, ut)
+                if isinstance(r.get("budgets"), dict)), None)
+    if bud is None:
+        return {}
+    candidates: list[tuple[str, dict, str, str, str]] = []
+    for g in ct.get("gates") or []:
+        if isinstance(g, dict):
+            candidates.append(("gate", g, str(g.get("workflow") or ""), "",
+                               str(g.get("actions_url") or "")))
+    for r in st.get("rows") or []:
+        if isinstance(r, dict):
+            candidates.append(("script", r, str(r.get("entry") or ""),
+                               str(r.get("python") or ""), str(r.get("run_url") or "")))
+    for r in ut.get("tests") or []:
+        if isinstance(r, dict):
+            candidates.append(("unit", r, str(r.get("nodeid") or ""),
+                               str(r.get("python") or ""), str(r.get("run_url") or "")))
+    for r in ut.get("imports") or []:
+        if isinstance(r, dict):
+            candidates.append(("import", r, str(r.get("package") or ""),
+                               str(r.get("python") or ""), str(r.get("run_url") or "")))
+    over = []
+    for kind, row, name, python, url in candidates:
+        b = row.get("budget")
+        if not (isinstance(b, dict) and b.get("state") == _budgets.OVER and row.get("id")):
+            continue
+        over.append({
+            "id": str(row["id"]), "kind": kind, "repo": str(row.get("repo") or ""),
+            "name": name, "python": python or None,
+            "measured_s": b.get("measured_s"), "budget_s": b.get("budget_s"),
+            "since": b.get("since"), "run_url": url,
+            "carried": bool(b.get("carried")),
+            "absent_reads": int(b.get("absent_reads") or 0),
+            "last_measured_at": b.get("last_measured_at"),
+        })
+    seen = {o["id"] for o in over}
+    for r in (ct, st, ut):
+        for item in r.get("budget_carried") or []:
+            if isinstance(item, dict) and item.get("id") and item["id"] not in seen:
+                seen.add(item["id"])
+                over.append(dict(item))
+    # A producer whose rollup is missing today (its check failed): carry the
+    # previous board's over_budget items of its kinds, with the same bounded
+    # absent_reads count, rather than dropping them all at once.
+    prev_items = next((r.get("budget_prev_over") for r in (ct, st, ut)
+                       if isinstance(r.get("budget_prev_over"), list)), [])
+    missing = ([] if ct else ["gate"]) + ([] if st else ["script"]) + (
+        [] if ut else ["unit", "import"])
+    for kind in missing:
+        for item in _budgets.carry_items(prev_items, kind, set(), bud):
+            if item["id"] not in seen:
+                seen.add(item["id"])
+                over.append(item)
+    over.sort(key=lambda o: (-((o["measured_s"] or 0.0) / (o["budget_s"] or 1.0)), o["id"]))
+    complete = {
+        f"{r.get('repo')}/{r.get('python')}": bool(r.get("budget_complete"))
+        for r in (ut.get("repos") or [])
+        if isinstance(r, dict) and "budget_complete" in r
+    }
+    row_ids = {str(row.get("id")) for _, row, *_ in candidates if row.get("id")}
+    top_n = (ut.get("thresholds") or {}).get("top_n") if isinstance(
+        ut.get("thresholds"), dict) else None
+    return {
+        "over_budget": over,
+        "budget_exempt": _budgets.exempt_list(bud, row_ids),
+        "budget": {
+            **{k: bud.get(k) for k in ("unit_test_s", "script_s", "gate_s",
+                                       "import_s", "leave_factor", "absent_reads")},
+            "top_n": top_n,
+            "complete": complete,
+        },
+    }
+
+
+def _html_over_budget(performance: dict | None) -> str:
+    """The "Over budget" panel: count per kind, the worst ten, the exemptions.
+
+    Drawn from the ``performance`` block, never a Section: a Section is read by
+    monitoring, and an over-budget row is advisory, not a finding.
+    """
+    if not isinstance(performance, dict) or "over_budget" not in performance:
+        return ""
+    over = [o for o in performance.get("over_budget") or [] if isinstance(o, dict)]
+    exempt = [e for e in performance.get("budget_exempt") or [] if isinstance(e, dict)]
+    budget = performance.get("budget") if isinstance(performance.get("budget"), dict) else {}
+    counts: dict[str, int] = {}
+    for o in over:
+        counts[o.get("kind") or "?"] = counts.get(o.get("kind") or "?", 0) + 1
+    kinds = ("unit", "script", "gate", "import")
+    summary = (" · ".join(f"{counts.get(k, 0)} {k}" for k in kinds)
+               if over else "nothing over budget")
+    items = []
+    for o in over[:10]:
+        where = " ".join(x for x in (o.get("repo"), o.get("name"),
+                                     f"py{o['python']}" if o.get("python") else "") if x)
+        since = f" since {o['since']}" if o.get("since") else ""
+        if o.get("carried"):
+            since += " (not measured today)"
+        text = (f"{where}: {_dur(o.get('measured_s'))} over the "
+                f"{_dur(o.get('budget_s'))} budget{since}")
+        link = (f' <a class="out" href="{_html.escape(str(o["run_url"]), quote=True)}">run ↗</a>'
+                if o.get("run_url") else "")
+        items.append(f"<li>{_html.escape(text)}{link}</li>")
+    if len(over) > 10:
+        items.append(f"<li>{len(over) - 10} more in board.json performance.over_budget</li>")
+    incomplete = sorted(k for k, v in (budget.get("complete") or {}).items() if not v)
+    body = f'<ul class="det">{"".join(items)}</ul>' if items else ""
+    if incomplete:
+        body += ("<p>" + _html.escape(
+            f"top-{budget.get('top_n') or 'N'} cut may hide more over-budget tests on: "
+            + ", ".join(incomplete))
+            + "</p>")
+    limits = ", ".join(f"{k} {budget[k]}" for k in ("unit_test_s", "script_s", "gate_s",
+                                                    "import_s", "leave_factor")
+                       if budget.get(k) is not None)
+    if limits:
+        body += f"<p>{_html.escape('budgets: ' + limits + ' (advisory; never a readiness input)')}</p>"
+    if exempt:
+        body += ("<p>Exempt</p><ul class=\"det\">" + "".join(
+            f"<li>{_html.escape(str(e.get('id')))}: {_html.escape(str(e.get('reason')))}"
+            f"{'' if e.get('matched', True) else ' (matches no row today)'}</li>"
+            for e in exempt) + "</ul>")
+    cls = _STATE_HTML[WARN if over else OK]
+    return (f'<div class="check-row {cls}"><details class="check" id="check-over_budget">'
+            f'<summary><span class="dot" aria-hidden="true"></span>'
+            f'<span class="name">Over budget</span>'
+            f'<span class="sum" title="{_html.escape(summary, quote=True)}">'
+            f'{_html.escape(summary)}</span></summary>'
+            f'<div class="check-body">{body}</div></details>'
+            f'<div class="row-actions"></div></div>')
 
 
 def _unobs_section(key: str, title: str) -> Section:
@@ -2460,7 +2609,7 @@ def _render_html(board: Board) -> str:
 {panel}
 {resource_html}
 <h2 id="observed-checks">Observed checks</h2>
-<div class="board">{''.join(rows)}</div>
+<div class="board">{''.join(rows)}{_html_over_budget(board.performance)}</div>
 <section aria-labelledby="score-heading">
 <h2 id="score-heading">Score</h2>
 <p class="score-value"><strong>{monitoring_score(board)}/100</strong>

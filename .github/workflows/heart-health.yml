@@ -156,8 +156,9 @@ jobs:
           # smoke_timings' aggregate steps re-read the board.json published by
           # the previous run to carry their own history/previous observation
           # forward; a fetch failure there costs a sparkline or a comparison,
-          # never the render. unit_timings reads only the committed record —
-          # the board never carried per-test rows. `set +e` keeps a single
+          # never the render. unit_timings' baselines come only from the
+          # committed record; it reads the previous board solely for the
+          # absolute-budget hysteresis state (#378). `set +e` keeps a single
           # broken check from aborting the board.
           set +e
           bash heart/checks/ci_status.sh

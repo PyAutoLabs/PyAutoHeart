@@ -587,6 +587,7 @@ def aggregate(
     ts: str,
     thresholds: dict[str, float] | None = None,
     record_history: list[dict[str, Any]] | None = None,
+    budgets: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Fold the per-repo sidecars + the history into the global rollup.
 
@@ -600,8 +601,17 @@ def aggregate(
     Whichever history was used is also what ``roll_history`` rolls forward, so
     ``board.json``'s ``performance.history`` keeps its shape either way — it
     remains the fallback cache and the Brain board's sparkline input.
+
+    Every gate also carries its stable ``id`` and its absolute ``budget``
+    record (``heart.budgets``), judged on the p50 with the previous board's
+    budget state as the hysteresis memory. ``budgets`` defaults to
+    ``heart.budgets.DEFAULT_BUDGETS``; the drift ``state`` is untouched.
     """
+    from heart import budgets as _budgets
+
     thr = dict(thresholds or DEFAULT_CI_TIMING_THRESHOLDS)
+    bud = _budgets.validate(None) if budgets is None else budgets
+    prev_budget = _budgets.prev_states_of(prev_board)
     history_in = (
         [e for e in record_history if isinstance(e, dict)]
         if record_history
@@ -631,7 +641,9 @@ def aggregate(
             median = entry.get("median_s")
             state, ratio, delta = classify_drift(median, baseline, thr)
             actions_url = str(entry.get("actions_url") or "")
+            rid = _budgets.row_id("gate", repo, workflow)
             gates.append({
+                "id": rid,
                 "repo": repo,
                 "workflow": workflow,
                 "median_s": median,
@@ -650,6 +662,8 @@ def aggregate(
                 "state": state,
                 "prompt": (gate_prompt(repo, workflow, baseline, median, actions_url)
                            if state == "warn" else None),
+                "budget": _budgets.assess(rid, "gate", median,
+                                          prev_budget.get(rid), bud, today),
             })
         for event in side.get("events") or []:
             if isinstance(event, dict):
@@ -663,6 +677,13 @@ def aggregate(
         "events": events,
         "errors": errors,
         "thresholds": thr,
+        "budgets": bud,
+        # The previous board's over_budget items, whole: the dashboard carries
+        # them for a kind whose producer rollup is missing today.
+        "budget_prev_over": _budgets.prev_over_items(prev_board),
+        # Previously over-budget gates with no row today (bounded carry).
+        "budget_carried": _budgets.carry_absent(
+            prev_board, "gate", {g["id"] for g in gates}, bud),
     }
 
 
@@ -778,6 +799,9 @@ def main(argv: list[str] | None = None) -> int:
         per_repo = Path(ns.per_repo_dir) if ns.per_repo_dir else _state.HEART_PER_REPO_DIR
         today = ns.today or datetime.datetime.now(datetime.timezone.utc).date().isoformat()
         thr = load_thresholds()
+        from heart import budgets as _budgets
+        # Raises on a malformed `budgets:` block: fail loudly, never budget nothing.
+        bud = _budgets.load_budgets(CONFIG_PATH)
         record_dir = Path(ns.record_dir) if ns.record_dir else _timings.TIMINGS_DIR
         # compare within the current epoch only — a boundary in
         # timings/epochs.jsonl is where the world changed (a rebuild, a runner
@@ -791,6 +815,7 @@ def main(argv: list[str] | None = None) -> int:
                 record_dir / "gates.jsonl", int(thr.get("history_cap", 30)),
                 since=since,
             ),
+            budgets=bud,
         )
         _write(Path(ns.out), rollup)
         print(summary_line(rollup))

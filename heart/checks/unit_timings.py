@@ -565,6 +565,8 @@ def aggregate(
     thresholds: dict[str, float] | None = None,
     record_prev_rows: dict[tuple[str, str, str], dict[str, Any]] | None = None,
     record_import_history: dict[tuple[str, str, str], list[float]] | None = None,
+    prev_board: Any = None,
+    budgets: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Fold the per-repo sidecars + the committed record into the rollup.
 
@@ -579,8 +581,28 @@ def aggregate(
     ``smoke_timings`` there is no published-board fallback: the board never
     carried these rows, so on the first run every test is ``ok`` and every
     import is ``building`` — which is exactly what "no baseline yet" means.
+
+    Every test and import row also carries its stable ``id`` and its absolute
+    ``budget`` record (``heart.budgets``). A test is judged on the median of
+    its window's observations plus this run's run-speed-normalised seconds; an
+    import on the median of the last ``import_window`` observations including
+    this one (this one alone until ``import_min_samples`` prior ones exist).
+    ``prev_board`` — the previously published board — is read ONLY for the
+    budget hysteresis state; the drift baselines stay record-only. Each
+    ``repos[]`` leg says ``budget_complete``: ``False`` when its
+    ``top_n``-th slowest test (run-speed-normalised) is at or above the leave line, so the
+    top-N cut may hide more over-budget tests.
     """
+    from heart import budgets as _budgets
+
     thr = dict(thresholds or DEFAULT_UNIT_TIMINGS_THRESHOLDS)
+    bud = _budgets.validate(None) if budgets is None else budgets
+    prev_budget = _budgets.prev_states_of(prev_board)
+    today = str(ts or "")[:10]
+    top_n = int(thr.get("top_n", 25) or 25)
+    unit_budget = _as_float(bud.get("unit_test_s"))
+    unit_leave = (unit_budget * float(bud.get("leave_factor") or 1.0)
+                  if unit_budget is not None else None)
     prev_rows = dict(record_prev_rows or {})
     history = dict(record_import_history or {})
 
@@ -653,7 +675,12 @@ def aggregate(
                 prev_s = _as_float((prev_row or {}).get("seconds"))
                 prev_run_id = (prev_row or {}).get("run_id")
                 prev_run_url = str((prev_row or {}).get("run_url") or "")
+                rid = _budgets.row_id("unit", repo, nodeid, python)
+                measured = _budgets.median(
+                    list((prev_row or {}).get("window_s") or [])
+                    + [seconds / run_speed_factor])
                 tests.append({
+                    "id": rid,
                     "at": at,
                     "repo": repo,
                     "python": python,
@@ -678,16 +705,28 @@ def aggregate(
                     ) if state == "warn" and (prev_row or {}).get("samples", 1) > 1
                         else test_prompt(repo, nodeid, prev_s, seconds, prev_run_url, run_url)
                         if state == "warn" else None),
+                    "budget": _budgets.assess(rid, "unit", measured,
+                                              prev_budget.get(rid), bud, today,
+                                              measured_at=at),
                 })
 
             imported = leg.get("import") if isinstance(leg.get("import"), dict) else None
             package = str((imported or {}).get("package") or "")
             import_s = _as_float((imported or {}).get("seconds"))
             if imported is not None and package:
-                state, baseline, ratio, samples = classify_import(
-                    import_s, history.get((repo, package, python)), thr
-                )
+                prior = list(history.get((repo, package, python)) or [])
+                state, baseline, ratio, samples = classify_import(import_s, prior, thr)
+                rid = _budgets.row_id("import", repo, package, python)
+                if import_s is None:
+                    measured = None
+                elif len(prior) < int(thr.get("import_min_samples", 3) or 0):
+                    measured = import_s
+                else:
+                    keep = max(int(thr.get("import_window", 7) or 7) - 1, 0)
+                    measured = _budgets.median(
+                        (prior[-keep:] if keep else []) + [import_s])
                 imports.append({
+                    "id": rid,
                     "at": at,
                     "repo": repo,
                     "package": package,
@@ -702,6 +741,9 @@ def aggregate(
                     "prompt": (import_prompt(repo, package, python, baseline,
                                              import_s, run_url)
                                if state in ("yellow", "red") else None),
+                    "budget": _budgets.assess(rid, "import", measured,
+                                              prev_budget.get(rid), bud, today,
+                                              measured_at=at),
                 })
 
             repos.append({
@@ -717,6 +759,14 @@ def aggregate(
                 "import_s": import_s,
                 "package": package,
                 "error": leg_error,
+                # False when the top-N cut may hide over-budget tests: the
+                # N-th slowest kept test is itself at/above the leave line.
+                # Judged on the run-speed-normalised seconds, the figure the
+                # budget itself is judged on.
+                "budget_complete": not (
+                    unit_leave is not None and len(slowest) >= top_n
+                    and min((_as_float(r.get("seconds")) or 0.0) for r in slowest)
+                    / run_speed_factor >= unit_leave),
                 # Carried whole so `heart.timings` can build the committed
                 # record from the rollup alone, without re-reading a sidecar.
                 "cache": leg_cache,
@@ -741,6 +791,15 @@ def aggregate(
                            if r.get("state") in ("yellow", "red")],
         "errors": errors,
         "thresholds": thr,
+        "budgets": bud,
+        # The previous board's over_budget items, whole: the dashboard carries
+        # them for a kind whose producer rollup is missing today.
+        "budget_prev_over": _budgets.prev_over_items(prev_board),
+        # Previously over-budget tests/imports with no row today (out of the
+        # top-N, or a leg that is gone): the bounded carry.
+        "budget_carried": (
+            _budgets.carry_absent(prev_board, "unit", {r["id"] for r in tests}, bud)
+            + _budgets.carry_absent(prev_board, "import", {r["id"] for r in imports}, bud)),
     }
 
 
@@ -990,6 +1049,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="the committed timing record (default: HEART_HOME/timings); "
                          "its unit/ files are the ONLY baseline — with none, "
                          "every test is ok and every import is building")
+    ap.add_argument("--prev-board", default="",
+                    help="previously published board.json; read ONLY for the "
+                         "budget hysteresis state (missing/unreadable => none)")
     ap.add_argument("--legacy-dir", default="",
                     help="where unit_test_timing.json and import_time.json are "
                          "written (default: $HEART_STATE_DIR)")
@@ -1016,8 +1078,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if ns.aggregate:
         sys.path.insert(0, str(HEART_HOME))
+        from heart import budgets as _budgets
         from heart import state as _state
         from heart import timings as _timings
+        from heart.checks.ci_timing import read_prev_board as _read_prev_board
 
         per_repo = Path(ns.per_repo_dir) if ns.per_repo_dir else _state.HEART_PER_REPO_DIR
         record_dir = Path(ns.record_dir) if ns.record_dir else _timings.TIMINGS_DIR
@@ -1041,6 +1105,9 @@ def main(argv: list[str] | None = None) -> int:
                 unit_dir, int(thresholds.get("import_window", 7) or 7),
                 since=since,
             ),
+            prev_board=_read_prev_board(ns.prev_board),
+            # Raises on a malformed `budgets:` block: fail loudly.
+            budgets=_budgets.load_budgets(CONFIG_PATH),
         )
         _write(Path(ns.out), rollup)
         # The two legacy summaries: the SAME files the dev-box checks write, so

@@ -952,3 +952,68 @@ def test_rolling_baseline_respects_python_epoch_and_cache(tmp_path):
     assert rows[(REPO, "3.12", NODEID)]["seconds"] == 6
     assert rows[(REPO, "3.12", NODEID)]["samples"] == 1
     assert not timings.previous_unit_rows(tmp_path, since="2026-10-02", current_runs={(REPO, "3.12"): current}, window=7)
+
+
+# --- absolute budgets (heart/budgets.py, #378) --------------------------------
+def _budget_side(tests, import_s=1.0, run_id=7):
+    return {"name": REPO, "error": "", "legs": [{
+        "python": "3.12", "run_id": run_id, "run_url": RUN_URL,
+        "at": "2026-11-28T10:00:00Z", "error": "", "cache": {},
+        "suite": {"tests": len(tests)},
+        "slowest": [{"nodeid": n, "seconds": s} for n, s in tests],
+        "import": {"package": PACKAGE, "seconds": import_s, "returncode": 0}}]}
+
+
+def test_aggregate_tests_and_imports_carry_a_stable_id_and_a_budget_record():
+    roll = ut.aggregate([_budget_side([(NODEID, 9.0), ("t::fast", 0.2)], import_s=3.0)],
+                        "2026-11-28T10:00:00+00:00", THRESHOLDS)
+    by_id = {r["id"]: r for r in roll["tests"]}
+    slow = by_id[f"unit:{REPO}:{NODEID}:3.12"]
+    assert slow["budget"]["state"] == "over_budget" and slow["budget"]["budget_s"] == 5.0
+    assert by_id[f"unit:{REPO}:t::fast:3.12"]["budget"]["state"] == "within"
+    (imp,) = roll["imports"]
+    # Fewer than import_min_samples prior observations: judged on this one.
+    assert imp["id"] == f"import:{REPO}:{PACKAGE}:3.12"
+    assert imp["budget"]["state"] == "over_budget" and imp["budget"]["measured_s"] == 3.0
+
+
+def test_a_test_is_judged_on_its_window_median_with_this_run():
+    prev = {(REPO, "3.12", NODEID): {"seconds": 3.0, "run_id": 6, "samples": 4,
+                                     "window_s": [3.0, 3.0, 3.0, 3.0]}}
+    roll = ut.aggregate([_budget_side([(NODEID, 9.0)])], "2026-11-28T10:00:00+00:00",
+                        THRESHOLDS, record_prev_rows=prev)
+    (row,) = roll["tests"]
+    # One slow run against a 3 s window is not over a 5 s budget.
+    assert row["budget"]["measured_s"] == 3.0
+    assert row["budget"]["state"] == "within"
+
+
+def test_an_import_is_judged_on_its_window_median_once_it_has_samples():
+    history = {(REPO, PACKAGE, "3.12"): [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]}
+    roll = ut.aggregate([_budget_side([(NODEID, 1.0)], import_s=9.0)],
+                        "2026-11-28T10:00:00+00:00", THRESHOLDS,
+                        record_import_history=history)
+    (imp,) = roll["imports"]
+    assert imp["budget"]["measured_s"] == 2.0 and imp["budget"]["state"] == "within"
+
+
+def test_unit_budget_hysteresis_reads_the_previous_board():
+    prev = {"performance": {"unit": {"tests": [
+        {"id": f"unit:{REPO}:{NODEID}:3.12",
+         "budget": {"state": "over_budget", "since": "2026-11-20"}}]}}}
+    roll = ut.aggregate([_budget_side([(NODEID, 4.5)])], "2026-11-28T10:00:00+00:00",
+                        THRESHOLDS, prev_board=prev)
+    (row,) = roll["tests"]
+    assert row["budget"]["state"] == "over_budget" and row["budget"]["since"] == "2026-11-20"
+
+
+def test_rolling_window_rows_carry_their_own_observations(tmp_path):
+    records = [{"date": f"2026-10-0{i}", "at": f"2026-10-0{i}T10:00:00Z",
+                "python": "3.12", "run_id": i, "cache": {}, "slowest": {NODEID: v}}
+               for i, v in ((1, 4.0), (2, 8.0), (3, 6.0))]
+    (tmp_path / "RepoA.jsonl").write_text("\n".join(json.dumps(r) for r in records))
+    current = {"run_id": 9, "at": "2026-10-09T10:00:00Z", "cache": {}}
+    rows = timings.previous_unit_rows(tmp_path, current_runs={(REPO, "3.12"): current},
+                                      window=7)
+    row = rows[(REPO, "3.12", NODEID)]
+    assert row["window_s"] == [4.0, 8.0, 6.0] and row["seconds"] == 6.0

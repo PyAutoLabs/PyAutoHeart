@@ -133,12 +133,25 @@ def test_the_append_step_records_the_unit_slice():
     assert '--unit-timings "$HEART_STATE_DIR/unit_timings.json"' in body
 
 
-def test_unit_timings_reads_the_record_and_never_a_previous_board():
-    """The committed record is the ONLY baseline for this check: the published
-    board never carried per-test rows, so there is nothing to fall back to."""
+def test_unit_timings_reads_the_record_for_baselines_and_the_board_only_for_budgets():
+    """The committed record is the ONLY drift baseline for this check. The
+    previous board is passed solely as the absolute-budget hysteresis memory
+    (heart/budgets.py, #378) and never moves a drift comparison."""
+    from heart.checks import unit_timings as ut
+
     body = (CHECKS / "unit_timings.sh").read_text()
     assert '--record-dir "$HEART_HOME/timings"' in body
-    assert "--prev-board" not in body
+    assert '--prev-board "$prev"' in body
+    side = {"name": "R", "error": "", "legs": [{
+        "python": "3.12", "run_id": 7, "run_url": "u", "at": "2026-11-28T10:00:00Z",
+        "error": "", "cache": {}, "suite": {}, "slowest": [{"nodeid": "t::a", "seconds": 9.0}],
+        "import": None}]}
+    board = {"performance": {"unit": {"tests": [
+        {"repo": "R", "python": "3.12", "nodeid": "t::a", "seconds": 1.0, "run_id": 6}]}}}
+    (with_board,) = ut.aggregate([side], "T", prev_board=board)["tests"]
+    (without,) = ut.aggregate([side], "T")["tests"]
+    assert with_board["state"] == without["state"] == "ok"
+    assert with_board["prev_s"] is None and with_board["ratio"] is None
 
 
 def test_the_snapshot_folds_in_the_unit_timings_rollup():

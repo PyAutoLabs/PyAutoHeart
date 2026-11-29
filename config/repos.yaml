@@ -406,6 +406,40 @@ thresholds:
     orphan_red: true      # orphan WT with uncommitted work → red
     orphan_yellow: true   # orphan WT (clean) → yellow
 
+# Absolute timing budgets (heart/budgets.py, PyAutoHeart#378). Every drift rule
+# above flags a row only when it gets slower than ITS OWN baseline, so a test
+# that has always taken 30 s is never flagged. A row measured above its budget
+# is published as `over_budget` (performance.over_budget on the board) and
+# leaves that state only below leave_factor x budget; in between it keeps the
+# previous board's state, so the set holds steady from day to day. Advisory:
+# never a monitoring finding, never a readiness input. `null` switches a kind
+# off. The measured figure per kind: unit = run-speed-normalised median over
+# the 7-run window; script = latest seconds per leg; gate = p50; import = 7-run
+# median (the current value until 3 samples exist).
+budgets:
+  unit_test_s: 5          # approved 2026-11-29
+  script_s: 60            # approved 2026-11-29
+  gate_s: 480             # proposed — pick at /prm (300 / 480 / 600)
+  import_s: 2.5           # proposed — pick at /prm (2.0 / 2.5 / 3.0)
+  leave_factor: 0.8       # leave over_budget only below 0.8 x budget
+  absent_reads: 3         # an over_budget row with no measurement today stays
+                          # over (carried: true) for at most 3 reads, then leaves
+  # Release EXECUTION workflows (<repo>/<workflow display name>): never
+  # flagged, always listed exempt with "release execution is human-only".
+  # Checks such as Workspace Smoke / Workspace Validation are budgeted.
+  release_execution:
+    - PyAutoBrain/Nightly Release      # PyAutoBrain nightly-release.yml
+    - PyAutoHands/PyAuto Release       # PyAutoHands release.yml
+    - PyAutoHeart/Release Integrate    # PyAutoHeart release-integrate.yml
+  # Every entry needs a reason; a missing reason, an unknown key, or an id that
+  # is not a row id fails the check loudly. An id starts with unit:, import:,
+  # script: or gate: (unit:<repo>:<nodeid>:<py>, import:<repo>:<pkg>:<py>,
+  # script:<repo>:<entry>:<py>, gate:<repo>/<workflow>); a bare
+  # <repo>/<workflow> is shorthand for that gate. The board lists each
+  # exemption with matched: true|false (false = no row has that id today).
+  # - {id: <row id>, reason: <why>, since: <YYYY-MM-DD>}
+  exempt: []
+
 # Read-only cloud evidence producer (identity from the body map).
 release_evidence:
   rehearsal_repo: PyAutoLabs/PyAutoHands

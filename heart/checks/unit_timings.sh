@@ -104,6 +104,27 @@ ingest_one_repo() {
   rm -f "$listing"
 }
 
+# Print the path of a tempfile holding the previously published board.json, or
+# nothing at all when it cannot be had. Never fails the check. Read ONLY for the
+# absolute-budget hysteresis state (heart/budgets.py): the drift baselines stay
+# record-only. A near-copy of smoke_timings.sh's helper, for that file's reason.
+_unit_timings_prev_board() {
+  local url tmp
+  url="${HEART_PREV_BOARD_URL:-}"
+  if [[ -z "$url" ]]; then
+    url="$(PYTHONPATH="$HEART_HOME" python3 -c \
+      "from heart.dashboard import PAGES_URL; print(PAGES_URL.rstrip('/') + '/board.json')" \
+      2>/dev/null || true)"
+  fi
+  [[ -z "$url" ]] && return 0
+  tmp="$(mktemp)"
+  if curl -fsS --max-time 15 "$url" -o "$tmp" 2>/dev/null; then
+    printf '%s' "$tmp"
+  else
+    rm -f "$tmp"
+  fi
+}
+
 check_unit_timings_all() {
   heart_state_dir
   heart_log INFO "$(c_info "unit_timings: ingesting per-test unit-timings artifacts across the libraries")"
@@ -122,10 +143,13 @@ check_unit_timings_all() {
   # The committed record (timings/unit/<repo>.jsonl) is the only baseline:
   # previous test seconds per leg, and the import window whose median every
   # import ratio is taken against.
+  local prev
+  prev="$(_unit_timings_prev_board)"
   PYTHONPATH="$HEART_HOME" python3 -m heart.checks.unit_timings \
-    --aggregate --ts "$(date -Iseconds)" \
+    --aggregate --prev-board "$prev" --ts "$(date -Iseconds)" \
     --record-dir "$HEART_HOME/timings" \
     --out "$HEART_STATE_DIR/unit_timings.json"
+  [[ -n "$prev" ]] && rm -f "$prev"
 
   heart_log OK "$(c_ok "unit_timings: done")"
 }

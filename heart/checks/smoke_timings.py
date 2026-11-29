@@ -737,6 +737,7 @@ def aggregate(
     ts: str,
     thresholds: dict[str, float] | None = None,
     record_prev_rows: dict[tuple[str, str, str], dict[str, Any]] | None = None,
+    budgets: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Fold the per-repo sidecars + the previous observation into the rollup.
 
@@ -746,8 +747,18 @@ def aggregate(
     preferred whenever it is non-empty. The published board stays as the
     fallback: it is the same artifact this render produces, so a Pages gap
     costs the comparison, while the record does not.
+
+    Every row also carries its stable ``id`` and its absolute ``budget``
+    record (``heart.budgets``), judged on this run's seconds. The hysteresis
+    memory is ALWAYS the previous board's budget state, whichever source the
+    drift baseline came from: the committed record carries no budget state.
     """
+    from heart import budgets as _budgets
+
     thr = dict(thresholds or DEFAULT_SMOKE_TIMINGS_THRESHOLDS)
+    bud = _budgets.validate(None) if budgets is None else budgets
+    prev_budget = _budgets.prev_states_of(prev_board)
+    today = str(ts or "")[:10]
     prev_rows = dict(record_prev_rows) if record_prev_rows else prev_rows_of(prev_board)
     top_n = int(thr.get("top_n", 5) or 5)
 
@@ -812,7 +823,9 @@ def aggregate(
                 prev_s = _as_float((prev_row or {}).get("seconds"))
                 prev_run_id = (prev_row or {}).get("run_id")
                 prev_run_url = str((prev_row or {}).get("run_url") or "")
+                rid = _budgets.row_id("script", repo, name, python)
                 leg_rows.append({
+                    "id": rid,
                     "at": at,
                     "repo": repo,
                     "python": python,
@@ -838,6 +851,9 @@ def aggregate(
                     "prompt": (slow_prompt(repo, name, prev_s, seconds,
                                            prev_run_url, run_url)
                                if state == "warn" else None),
+                    "budget": _budgets.assess(rid, "script", seconds,
+                                              prev_budget.get(rid), bud, today,
+                                              measured_at=at),
                 })
 
             counts = leg.get("counts") if isinstance(leg.get("counts"), dict) else {}
@@ -873,6 +889,14 @@ def aggregate(
         "events": events,
         "errors": errors,
         "thresholds": thr,
+        "budgets": bud,
+        # The previous board's over_budget items, whole: the dashboard carries
+        # them for a kind whose producer rollup is missing today.
+        "budget_prev_over": _budgets.prev_over_items(prev_board),
+        # Previously over-budget scripts with no timed row today (an untimed
+        # entry or a vanished leg): the bounded carry.
+        "budget_carried": _budgets.carry_absent(
+            prev_board, "script", {r["id"] for r in rows}, bud),
     }
 
 
@@ -1041,12 +1065,15 @@ def main(argv: list[str] | None = None) -> int:
         # change), and a baseline from before it is not a baseline.
         epochs = _timings.read_epochs(record_dir / "epochs.jsonl")
         since = ((_timings.current_epoch(epochs) or {}).get("date") or "")
+        from heart import budgets as _budgets
         rollup = aggregate(
             read_sidecars(per_repo), read_prev_board(ns.prev_board), ts,
             load_thresholds(),
             record_prev_rows=_timings.previous_script_rows(
                 record_dir / "scripts", since=since
             ),
+            # Raises on a malformed `budgets:` block: fail loudly.
+            budgets=_budgets.load_budgets(CONFIG_PATH),
         )
         _write(Path(ns.out), rollup)
         print(summary_line(rollup))

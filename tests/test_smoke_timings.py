@@ -888,3 +888,31 @@ def test_the_board_fallback_carries_the_cache_state_through(tmp_path):
     assert row["cache_jax"] == "miss" and row["prev_cache_jax"] == "hit"
     assert row["state"] == "ok" and row["ratio"] is None
     assert roll["slowed"] == []
+
+
+# --- absolute budgets (heart/budgets.py, #378) --------------------------------
+def test_aggregate_rows_carry_a_stable_id_and_a_budget_record(tmp_path):
+    legs = [{"artifact": _selected(), "dir": _extracted(tmp_path, [
+        _entry("imaging/x.py", seconds=75.0), _entry("imaging/y.py", seconds=5.0)]),
+        "error": ""}]
+    side = smt.build_sidecar(REPO, "workspaces", OWNER, legs, "T")
+    roll = smt.aggregate([side], {}, "2026-11-28T10:00:00+00:00")
+    slow, quick = roll["rows"]
+    assert slow["id"] == f"script:{REPO}:imaging/x.py:3.12"
+    assert slow["budget"]["state"] == "over_budget"
+    assert slow["budget"]["measured_s"] == 75.0 and slow["budget"]["budget_s"] == 60.0
+    assert slow["budget"]["since"] == "2026-11-28"
+    assert quick["budget"]["state"] == "within"
+
+
+def test_budget_hysteresis_reads_the_board_even_when_the_record_is_the_baseline(tmp_path):
+    legs = [{"artifact": _selected(), "dir": _extracted(tmp_path, [
+        _entry("imaging/x.py", seconds=55.0)]), "error": ""}]
+    side = smt.build_sidecar(REPO, "workspaces", OWNER, legs, "T")
+    prev = _prev_board([dict(_prev_row(70.0), id=f"script:{REPO}:imaging/x.py:3.12",
+                             budget={"state": "over_budget", "since": "2026-11-20"})])
+    roll = smt.aggregate([side], prev, "2026-11-28T10:00:00+00:00",
+                         record_prev_rows=_record_rows(50.0))
+    (row,) = roll["rows"]
+    assert row["budget"]["state"] == "over_budget"
+    assert row["budget"]["since"] == "2026-11-20"
