@@ -19,7 +19,8 @@ name: No-Run Retime
 #
 # A timed-out script is the MEASUREMENT (`passed: false`), not a job failure:
 # the runner exits 1 on any failure or timeout, and that exit is recorded and
-# swallowed. The artifact uploads with `if: always()`.
+# swallowed. The artifact uploads whenever the dataset exists (`if: always()`
+# plus a hashFiles guard), so a broken run never displaces a good artifact.
 #
 # One Python leg (3.12), in the cloud, never on the laptop. Worst case is the
 # eligible scripts x 300 s plus setup: about 35-40 minutes a week today.
@@ -177,6 +178,10 @@ jobs:
         env:
           JAX_ENABLE_X64: "True"
           MPLCONFIGDIR: /tmp/matplotlib
+          # The smoke profile sets this for the scripts; without it here, a
+          # workspace minimum_library_version above source main's stale
+          # __version__ would fail the import check on no real break.
+          PYAUTO_SKIP_WORKSPACE_VERSION_CHECK: "1"
         run: |
           mkdir -p /tmp/matplotlib
           LIBS="$(pwd)/libs"
@@ -212,7 +217,11 @@ jobs:
           fi
           exit 0
       - name: Upload no-run-retime-${{ matrix.workspace }}
-        if: always()
+        # Only a run that produced a dataset uploads: a failed run (broken
+        # environment, no smoke_timings.json) must never displace the previous
+        # good artifact the census joins. run_python.py writes the dataset
+        # even for an empty list, so a zero-script run still uploads.
+        if: always() && hashFiles('workspace/test-results/smoke_timings.json') != ''
         uses: actions/upload-artifact@v4
         with:
           name: no-run-retime-${{ matrix.workspace }}

@@ -62,13 +62,16 @@ entry matching several scripts on disk or none — carries
 ``retime: "skipped (<why>)"`` instead. Rows without either are not re-timed
 yet. When the re-time artifact could not be fetched at all, the sidecar (and
 its rollup ``repos`` row) carries ``retime_error`` with the reason, so a
-failed fetch never reads as "not re-timed yet". Every field passes
+failed fetch never reads as "not re-timed yet"; the rollup then also carries
+``errors: [{repo, error}]`` (as ``smoke_timings`` does), which the monitoring
+walker shows as a grey finding. Every field passes
 through ``aggregate`` into the rollup rows unchanged.
 
 ``present: false`` is honest data, not an error: at least one workspace_test repo
 genuinely has no ``no_run.yaml`` at all.
 
-Global rollup (``no_run_census.json``): ``{"ts", "totals", "repos", "rows"}``,
+Global rollup (``no_run_census.json``): ``{"ts", "totals", "repos", "rows",
+["errors"]}``,
 where ``rows`` is the actionable set only (unmeasured SLOW first, then
 NEEDS_FIX, then measured SLOW), worst first, each with its repo and prompt,
 plus the re-time fields or the ``retime`` skip mark above when the row has
@@ -242,6 +245,9 @@ def aggregate(sidecars: list[dict[str, Any]], ts: str) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     totals = {"slow": 0, "needs_fix": 0, "permanent": 0, "unmeasured_slow": 0,
               "repos": 0, "repos_present": 0}
+    # A re-time artifact we could not fetch, the way smoke_timings reports a
+    # fetch it could not make: the monitoring walker reads `errors` as grey.
+    errors: list[dict[str, str]] = []
 
     for side in sorted(sidecars, key=lambda s: str(s.get("name") or "")):
         if not isinstance(side, dict):
@@ -263,6 +269,8 @@ def aggregate(sidecars: list[dict[str, Any]], ts: str) -> dict[str, Any]:
             **({"retime_error": str(side["retime_error"])}
                if side.get("retime_error") else {}),
         })
+        if side.get("retime_error"):
+            errors.append({"repo": repo, "error": str(side["retime_error"])})
         # Only the actionable tiers travel into the rollup; the permanent bulk
         # is a count, collapsed, exactly as the board renders it.
         for row in side.get("rows") or []:
@@ -270,7 +278,10 @@ def aggregate(sidecars: list[dict[str, Any]], ts: str) -> dict[str, Any]:
                 rows.append(dict(row, repo=repo))
 
     rows.sort(key=_row_sort_key)
-    return {"ts": ts, "totals": totals, "repos": repos, "rows": rows}
+    out = {"ts": ts, "totals": totals, "repos": repos, "rows": rows}
+    if errors:
+        out["errors"] = errors
+    return out
 
 
 def read_sidecars(per_repo_dir: Path) -> list[dict[str, Any]]:

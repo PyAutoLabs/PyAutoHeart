@@ -400,3 +400,27 @@ def test_a_clean_sidecar_has_no_retime_error_key():
     side = nrc.build_sidecar("RepoT", "workspaces_test", RETIME_SAMPLE, "T")
     assert "retime_error" not in side
     assert "retime_error" not in nrc.aggregate([side], "T")["repos"][0]
+
+
+
+def test_rollup_reports_a_retime_fetch_error_as_a_grey_monitoring_finding():
+    from types import SimpleNamespace
+
+    from heart import monitoring
+
+    side = nrc.build_sidecar("RepoT", "workspaces_test", RETIME_SAMPLE, "2026-11-29T12:00:00+00:00",
+                             retime_error="retime listing fetch failed: gh: HTTP 502")
+    roll = nrc.aggregate([side], "2026-11-29T12:00:00+00:00")
+    assert roll["errors"] == [{"repo": "RepoT",
+                               "error": "retime listing fetch failed: gh: HTTP 502"}]
+    board = SimpleNamespace(ts=roll["ts"], sections=[], verdict="green", blockers=[])
+    m = monitoring.assess(board, {"no_run_census": roll}, now=NOW,
+                          families=["no_run_census"], repos=[])
+    grey = [f for f in m["findings"] if f["family"] == "no_run_census"
+            and f["status"] == "grey" and "retime listing fetch failed" in f["summary"]]
+    assert len(grey) == 1 and grey[0]["subject"] == "RepoT"
+
+
+def test_a_clean_rollup_has_no_errors_key():
+    side = nrc.build_sidecar("RepoT", "workspaces_test", RETIME_SAMPLE, "T")
+    assert "errors" not in nrc.aggregate([side], "T")

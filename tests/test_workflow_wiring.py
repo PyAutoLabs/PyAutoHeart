@@ -750,7 +750,11 @@ def test_no_run_retime_uploads_its_artifact_always():
     steps = _retime_steps("retime")
     (upload,) = [s for s in steps.values()
                  if str(s.get("uses", "")).startswith("actions/upload-artifact")]
-    assert upload["if"] == "always()"
+    # Always attempted, but only a run that wrote its dataset uploads: a broken
+    # run must never displace the previous good artifact.
+    assert upload["if"] == ("always() && hashFiles("
+                            "'workspace/test-results/smoke_timings.json') != ''")
+    assert upload["with"]["path"] == "workspace/test-results/"
     assert upload["with"]["name"] == "no-run-retime-${{ matrix.workspace }}"
     from heart.checks.no_run_retime import ARTIFACT_PREFIX
     assert upload["with"]["name"].startswith(ARTIFACT_PREFIX)
@@ -793,3 +797,12 @@ def test_no_run_retime_list_step_writes_the_skips_into_the_artifact():
     assert step["env"]["ENTRIES"] == "${{ toJSON(matrix.entries) }}"
     assert "--entries-json" in step["run"]
     assert "--skips-out workspace/test-results/retime_skips.json" in step["run"]
+
+
+def test_no_run_retime_import_check_skips_the_workspace_version_check():
+    """The smoke profile sets it for the scripts; the import check must too,
+    or a workspace minimum_library_version above source main's stale
+    __version__ fails the weekly job on no real break."""
+    step = _job_steps("no-run-retime.yml", "retime")[
+        _retime_index("Check the environment imports")]
+    assert step["env"]["PYAUTO_SKIP_WORKSPACE_VERSION_CHECK"] == "1"

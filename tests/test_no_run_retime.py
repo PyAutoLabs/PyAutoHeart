@@ -361,3 +361,22 @@ def test_join_marks_a_run_skip_and_never_attaches_a_sibling_result():
     (row,) = nrr.join_rows(rows, [sibling], NOW, [skip])
     assert row["retime"] == "skipped (entry matches 2 scripts)"
     assert "passed" not in row and row["measured"] is False
+
+
+
+def test_a_good_artifact_without_a_skips_file_still_joins(tmp_path):
+    """Only runs that wrote a dataset upload, so the skips file rides good runs
+    only; an artifact with a dataset and no skips file reads as no skips."""
+    dl = _downloads(tmp_path, 2, [PASS])
+    listing = {"artifacts": [_art(2, "no-run-retime-RepoT", "main", "2026-11-29T03:00:00Z")]}
+    assert nrr.read_skips(listing, dl, "RepoT") == []
+    meas = nrr.read_measurements(listing, dl, "OwnerX/Heart", "RepoT")
+    rows = [r for r in _rows() if r["entry"] == "misc/database/scrape/slam_pix_jax"]
+    (row,) = nrr.join_rows(rows, meas, NOW, nrr.read_skips(listing, dl, "RepoT"))
+    assert row["passed"] is True and "retime" not in row
+
+
+def test_a_zero_script_dataset_attaches_nothing(tmp_path):
+    dl = _downloads(tmp_path, 2, [])
+    listing = {"artifacts": [_art(2, "no-run-retime-RepoT", "main", "2026-11-29T03:00:00Z")]}
+    assert nrr.read_measurements(listing, dl, "OwnerX/Heart", "RepoT") == []
