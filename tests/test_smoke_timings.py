@@ -17,7 +17,7 @@ PREV_RUN_URL = f"https://github.com/{OWNER}/{REPO}/actions/runs/6"
 
 
 def _artifact(name="smoke-timings-3.12", *, id_=11, created="2026-09-01T10:00:00Z",
-              expired=False, run_id=7, branch="feat/x", sha="abc123"):
+              expired=False, run_id=7, branch="main", sha="abc123"):
     """One row of the REST /actions/artifacts payload."""
     return {
         "id": id_, "name": name, "expired": expired, "created_at": created,
@@ -79,7 +79,7 @@ def test_selection_keeps_the_newest_artifact_per_python_leg():
     assert [a["python"] for a in picked] == ["3.11", "3.12"]
     by_py = {a["python"]: a for a in picked}
     assert by_py["3.12"]["id"] == 2 and by_py["3.12"]["run_id"] == 7
-    assert by_py["3.12"]["head_branch"] == "feat/x"
+    assert by_py["3.12"]["head_branch"] == "main"
     # The selector is pure: no URL host is composed here.
     assert all("run_url" not in a for a in picked)
 
@@ -102,6 +102,71 @@ def test_selection_ignores_the_weekly_and_foreign_artifact_names():
         _artifact("smoke-timings-3.12", id_=4),
     ]}
     assert [a["id"] for a in smt.select_artifacts(listing)] == [4]
+
+
+def test_selection_is_main_only_a_newer_pr_leg_never_displaces_main():
+    """#381: timing rows describe main. A newer PR / feature run of the same
+    leg is skipped BEFORE "newest" is chosen, so the older main run wins."""
+    listing = {"artifacts": [
+        _artifact(id_=1, created="2026-09-01T10:00:00Z", run_id=5, branch="main"),
+        _artifact(id_=2, created="2026-09-03T10:00:00Z", run_id=8,
+                  branch="feature/x"),
+        _artifact(id_=3, created="2026-09-04T10:00:00Z", run_id=9,
+                  branch="release/2026.11.1"),
+    ]}
+    (picked,) = smt.select_artifacts(listing)
+    assert picked["id"] == 1 and picked["head_branch"] == "main"
+    assert smt.branch_notes(listing) == []
+
+
+def test_a_fork_branch_called_main_is_not_main():
+    """A fork PR's head_branch is the bare ref "main"; the repository ids
+    differ, so the newer fork artifact is skipped and the real main wins."""
+    real = _artifact(id_=1, created="2026-09-01T10:00:00Z", run_id=5)
+    real["workflow_run"].update(repository_id=100, head_repository_id=100)
+    fork = _artifact(id_=2, created="2026-09-03T10:00:00Z", run_id=8)
+    fork["workflow_run"].update(repository_id=100, head_repository_id=999)
+    (picked,) = smt.select_artifacts([real, fork])
+    assert picked["id"] == 1
+
+
+def test_a_leg_seen_only_off_main_gives_no_row_and_a_sidecar_note(
+        tmp_path, monkeypatch, capsys):
+    """No silent fallback: the 3.11 leg ran only on a PR branch, so it gives no
+    row — and the sidecar says so rather than the leg just vanishing."""
+    monkeypatch.setenv("HEART_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("NO_COLOR", "1")
+    arts = [
+        _artifact(id_=11, created="2026-09-01T10:00:00Z", branch="main"),
+        _artifact("smoke-timings-3.11", id_=12, created="2026-09-02T10:00:00Z",
+                  branch="claude/some-pr"),
+    ]
+    assert [a["id"] for a in smt.select_artifacts(arts)] == [11]
+    assert smt.branch_notes(arts) == [
+        "smoke-timings-3.11: no main run in the artifact window"]
+
+    listing = tmp_path / "listing.json"
+    listing.write_text(json.dumps({"artifacts": arts}))
+    downloads = tmp_path / "downloads"
+    _extracted(downloads, [_entry("imaging/x.py", seconds=30.0)], sub="11")
+    _extracted(downloads, [_entry("imaging/x.py", seconds=99.0)], sub="12",
+               python="3.11")
+    out = tmp_path / f"{REPO}.smoke_timings.json"
+    assert smt.main(["--name", REPO, "--group", "workspaces", "--owner", OWNER,
+                     "--ts", "T", "--listing", str(listing),
+                     "--downloads", str(downloads), "--out", str(out)]) == 0
+    side = json.loads(out.read_text())
+    assert [leg["python"] for leg in side["legs"]] == ["3.12"]
+    assert side["notes"] == [
+        "smoke-timings-3.11: no main run in the artifact window"]
+    capsys.readouterr()
+
+
+def test_plan_downloads_only_main_artifacts(monkeypatch, capsys):
+    listing = {"artifacts": [_artifact(id_=1, branch="feature/x")]}
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(json.dumps(listing)))
+    assert smt.main(["--plan"]) == 0
+    assert capsys.readouterr().out == ""
 
 
 def test_selection_accepts_a_bare_list_and_tolerates_garbage():
@@ -201,7 +266,7 @@ def test_sidecar_leg_carries_provenance_counts_and_the_run_url(tmp_path):
     (leg,) = smt.build_sidecar(REPO, "workspaces", OWNER, legs, "T")["legs"]
     assert leg["python"] == "3.12" and leg["artifact_id"] == 11
     assert leg["run_id"] == 7 and leg["run_url"] == RUN_URL
-    assert leg["head_branch"] == "feat/x" and leg["head_sha"] == "abc123"
+    assert leg["head_branch"] == "main" and leg["head_sha"] == "abc123"
     assert leg["at"] == "2026-09-01T10:00:00Z" and leg["env_profile"] == "smoke"
     assert leg["counts"] == {"passed": 1, "failed": 0, "skipped": 1,
                              "timeout": 0, "timed": 1}
@@ -452,6 +517,16 @@ def test_main_writes_sidecar_then_aggregates(tmp_path, monkeypatch, capsys):
     assert "scripts timed across 1 repos" in capsys.readouterr().out
 
 
+def test_sidecar_notes_reach_the_rollup_keyed_by_repo():
+    """#381: the smoke aggregate carries each sidecar's notes, keyed by repo."""
+    note = "smoke-timings-3.11: no main run in the artifact window"
+    noted = smt.build_sidecar(REPO, "workspaces", OWNER, [], "T", notes=[note])
+    quiet = smt.build_sidecar("RepoB", "workspaces", OWNER, [], "T")
+    roll = smt.aggregate([noted, quiet], {}, "T",
+                         smt.DEFAULT_SMOKE_TIMINGS_THRESHOLDS)
+    assert roll["notes"] == {REPO: [note]}
+
+
 def test_main_records_a_fetch_error(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HEART_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("NO_COLOR", "1")
@@ -538,7 +613,7 @@ def test_the_repo_rows_carry_the_provenance_the_record_stores(tmp_path):
                                 smt.DEFAULT_SMOKE_TIMINGS_THRESHOLDS)["repos"]
     assert repo_row["head_sha"] == "abc123"
     assert repo_row["env_profile"] == "smoke"
-    assert repo_row["head_branch"] == "feat/x"
+    assert repo_row["head_branch"] == "main"
 
 
 def test_main_aggregate_reads_the_record_directory(tmp_path, monkeypatch, capsys):
@@ -557,7 +632,7 @@ def test_main_aggregate_reads_the_record_directory(tmp_path, monkeypatch, capsys
     scripts.mkdir(parents=True)
     (scripts / f"{REPO}.jsonl").write_text(_json.dumps({
         "date": "2026-09-04", "at": "", "python": "3.12", "run_id": 6,
-        "run_url": PREV_RUN_URL, "head_branch": "", "head_sha": "",
+        "run_url": PREV_RUN_URL, "head_branch": "main", "head_sha": "",
         "env_profile": "smoke", "entries": {"imaging/x.py": [10.0, "passed", 600.0]},
     }) + "\n")
 
@@ -606,7 +681,7 @@ def test_main_aggregate_compares_only_inside_the_current_epoch(tmp_path,
 
     def _line(date, python, run_id, seconds):
         return {"date": date, "at": "", "python": python, "run_id": run_id,
-                "run_url": PREV_RUN_URL, "head_branch": "", "head_sha": "",
+                "run_url": PREV_RUN_URL, "head_branch": "main", "head_sha": "",
                 "env_profile": "smoke",
                 "entries": {"imaging/x.py": [seconds, "passed", 600.0]}}
 

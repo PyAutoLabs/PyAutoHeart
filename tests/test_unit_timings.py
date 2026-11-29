@@ -37,7 +37,7 @@ THRESHOLDS = {
 
 # --- fixtures ---------------------------------------------------------------
 def _artifact(name="unit-timings-3.12", *, id_=11, created="2026-09-01T10:00:00Z",
-              expired=False, run_id=7, branch="feat/x", sha="abc123"):
+              expired=False, run_id=7, branch="main", sha="abc123"):
     """One row of the REST /actions/artifacts payload."""
     return {
         "id": id_, "name": name, "expired": expired, "created_at": created,
@@ -151,7 +151,20 @@ def test_selection_keeps_the_newest_unit_artifact_per_python_leg():
     assert [a["python"] for a in picked] == ["3.12", "3.13"]
     by_py = {a["python"]: a for a in picked}
     assert by_py["3.12"]["id"] == 2 and by_py["3.12"]["run_id"] == 7
-    assert by_py["3.12"]["head_branch"] == "feat/x"
+    assert by_py["3.12"]["head_branch"] == "main"
+
+
+def test_unit_selection_passes_the_main_only_default_through():
+    """#381: one selector, so the unit binding is main-only too."""
+    listing = {"artifacts": [
+        _artifact(id_=1, created="2026-09-01T10:00:00Z", branch="main"),
+        _artifact(id_=2, created="2026-09-03T10:00:00Z", branch="feature/x"),
+        _artifact("unit-timings-3.11", id_=3, created="2026-09-03T10:00:00Z",
+                  branch="feature/x"),
+    ]}
+    assert [a["id"] for a in ut.select_artifacts(listing)] == [1]
+    assert ut.branch_notes(listing) == [
+        "unit-timings-3.11: no main run in the artifact window"]
 
 
 def test_selection_ignores_the_smoke_and_weekly_artifact_names():
@@ -289,7 +302,7 @@ def test_sidecar_leg_carries_provenance_the_suite_and_the_import(tmp_path):
     (leg,) = _sidecar(tmp_path)["legs"]
     assert leg["python"] == "3.12" and leg["artifact_id"] == 11
     assert leg["run_id"] == 7 and leg["run_url"] == RUN_URL
-    assert leg["head_branch"] == "feat/x" and leg["head_sha"] == "abc123"
+    assert leg["head_branch"] == "main" and leg["head_sha"] == "abc123"
     assert leg["at"] == "2026-09-01T10:00:00Z" and leg["error"] == ""
     assert leg["suite"]["tests"] == 2 and leg["suite"]["wall_s"] == 41.0
     assert leg["slowest"] == [{"nodeid": NODEID, "seconds": 1.5}]
@@ -433,11 +446,21 @@ def test_the_repo_row_carries_what_the_record_is_built_from(tmp_path):
     (leg,) = ut.aggregate([_sidecar(tmp_path)], "T", THRESHOLDS)["repos"]
     assert leg["repo"] == REPO and leg["python"] == "3.12"
     assert leg["run_id"] == 7 and leg["run_url"] == RUN_URL
-    assert leg["head_branch"] == "feat/x" and leg["head_sha"] == "abc123"
+    assert leg["head_branch"] == "main" and leg["head_sha"] == "abc123"
     assert leg["tests"] == 2 and leg["wall_s"] == 41.0
     assert leg["import_s"] == 3.6 and leg["package"] == PACKAGE
     assert leg["suite"]["skipped"] == 1
     assert leg["slowest"] == [{"nodeid": NODEID, "seconds": 1.5}]
+
+
+def test_sidecar_notes_reach_the_rollup_keyed_by_repo():
+    """#381: a 'no main run in the artifact window' note is visible in Heart
+    state (the rollup), keyed by repo; repos with no notes are absent."""
+    note = "unit-timings-3.11: no main run in the artifact window"
+    noted = ut.build_sidecar(REPO, "libraries", OWNER, [], "T", notes=[note])
+    quiet = ut.build_sidecar("RepoB", "libraries", OWNER, [], "T")
+    roll = ut.aggregate([noted, quiet], "T", THRESHOLDS)
+    assert roll["notes"] == {REPO: [note]}
 
 
 def test_errors_carry_both_repo_and_leg_level_failures(tmp_path):
@@ -689,7 +712,7 @@ def test_main_writes_the_sidecar_then_the_rollup_and_both_legacy_files(
     unit_dir.mkdir(parents=True)
     (unit_dir / f"{REPO}.jsonl").write_text(json.dumps({
         "date": "2026-09-04", "at": "", "python": "3.12", "run_id": 6,
-        "run_url": PREV_RUN_URL, "head_branch": "", "head_sha": "",
+        "run_url": PREV_RUN_URL, "head_branch": "main", "head_sha": "",
         "package": PACKAGE, "import_s": 1.0,
         "suite": {"tests": 2, "failures": 0, "errors": 0, "skipped": 0,
                   "wall_s": 40.0},
@@ -784,7 +807,7 @@ def test_main_aggregate_compares_only_inside_the_current_epoch(tmp_path,
 
     def _line(date, run_id, seconds, import_s):
         return {"date": date, "at": "", "python": "3.12", "run_id": run_id,
-                "run_url": PREV_RUN_URL, "head_branch": "", "head_sha": "",
+                "run_url": PREV_RUN_URL, "head_branch": "main", "head_sha": "",
                 "package": PACKAGE, "import_s": import_s,
                 "suite": {"tests": 2, "failures": 0, "errors": 0, "skipped": 0,
                           "wall_s": 40.0},
@@ -913,7 +936,7 @@ def test_drift_is_never_classified_across_two_known_cache_states(tmp_path):
 def test_rolling_test_baseline_normalizes_common_runner_speed(tmp_path):
     def record(run, at, values, python="3.12", cache=None):
         return {"date": at[:10], "at": at, "python": python, "run_id": run,
-                "cache": cache or {}, "slowest": values}
+                "head_branch": "main", "cache": cache or {}, "slowest": values}
     nodes = {f"tests/test_demo.py::test_{i}": 6.0 for i in range(7)}
     path = tmp_path / "RepoA.jsonl"
     records = [record(i, f"2026-10-{i:02d}T10:00:00Z", nodes) for i in range(1, 5)]
@@ -940,11 +963,11 @@ def test_rolling_test_baseline_normalizes_common_runner_speed(tmp_path):
 def test_rolling_baseline_respects_python_epoch_and_cache(tmp_path):
     records = [
         {"date": "2026-10-01", "at": "2026-10-01T00:00:00Z", "run_id": 1,
-         "python": "3.12", "cache": {"jax": "hit", "numba": "hit"}, "slowest": {NODEID: 6}},
+         "head_branch": "main", "python": "3.12", "cache": {"jax": "hit", "numba": "hit"}, "slowest": {NODEID: 6}},
         {"date": "2026-10-02", "at": "2026-10-02T00:00:00Z", "run_id": 2,
-         "python": "3.12", "cache": {"jax": "miss", "numba": "miss"}, "slowest": {NODEID: 100}},
+         "head_branch": "main", "python": "3.12", "cache": {"jax": "miss", "numba": "miss"}, "slowest": {NODEID: 100}},
         {"date": "2026-10-03", "at": "2026-10-03T00:00:00Z", "run_id": 3,
-         "python": "3.13", "cache": {}, "slowest": {NODEID: 200}},
+         "head_branch": "main", "python": "3.13", "cache": {}, "slowest": {NODEID: 200}},
     ]
     (tmp_path / "RepoA.jsonl").write_text("\n".join(json.dumps(r) for r in records))
     current = {**records[0], "run_id": 4, "at": "2026-10-04T00:00:00Z"}
@@ -1009,7 +1032,8 @@ def test_unit_budget_hysteresis_reads_the_previous_board():
 
 def test_rolling_window_rows_carry_their_own_observations(tmp_path):
     records = [{"date": f"2026-10-0{i}", "at": f"2026-10-0{i}T10:00:00Z",
-                "python": "3.12", "run_id": i, "cache": {}, "slowest": {NODEID: v}}
+                "python": "3.12", "run_id": i, "head_branch": "main", "cache": {},
+                "slowest": {NODEID: v}}
                for i, v in ((1, 4.0), (2, 8.0), (3, 6.0))]
     (tmp_path / "RepoA.jsonl").write_text("\n".join(json.dumps(r) for r in records))
     current = {"run_id": 9, "at": "2026-10-09T10:00:00Z", "cache": {}}

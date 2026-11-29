@@ -41,6 +41,14 @@ Deliberate choices, each one a recorded lesson:
   written by an unattended job: bad input degrades to an honest empty/partial
   record and exit 0. An unparseable line is skipped and *counted*, so the
   census can say the record has a hole rather than pretending it does not.
+* **Baselines are main-only.** ``previous_script_rows``,
+  ``previous_unit_rows`` and ``import_history`` skip every line whose
+  ``head_branch`` is not ``main`` (a line without the field included), the
+  test ``unit_history`` already used. Older PR, feature and release legs
+  stay in the file — append-only — but M3a's over-budget rows feed Brain's
+  maintenance findings (M3b), so a branch's run must never be main's
+  baseline. New appends are ``main`` only
+  because ``smoke_timings.select_artifacts`` selects ``main`` runs only.
 * **Single writer.** Only the daily cloud job appends (the workflow's own
   comment says so). A dev-box tick never does — two writers on an append-only
   file in a git repo is a merge conflict waiting for a human.
@@ -597,6 +605,13 @@ def previous_script_rows(
     ``since`` is the current epoch's date, applied BEFORE "latest per leg" is
     chosen: a pre-boundary line is not a stale baseline to be superseded, it is
     a measurement of a different world, so it must not be the latest either.
+
+    Main-only: a line whose ``head_branch`` is not ``main`` is skipped before
+    "latest per leg" is chosen (a line with no such field is skipped too), the
+    same test ``unit_history`` applies. The record still holds older PR,
+    feature and release legs, and it stays append-only; but M3a's over-budget
+    rows feed Brain's maintenance findings (M3b), so main's baseline must be a
+    ``main`` run, never whichever branch ran last.
     """
     out: dict[tuple[str, str, str], dict[str, Any]] = {}
     root = Path(scripts_dir)
@@ -608,6 +623,9 @@ def previous_script_rows(
         latest: dict[str, dict[str, Any]] = {}
         for record in records:
             if not _within_epoch(record, since):
+                continue
+            if record.get("head_branch") != "main":
+                # Main-only, the test `unit_history` uses (see docstring).
                 continue
             latest[str(record.get("python") or "")] = record
         for python, record in latest.items():
@@ -774,6 +792,12 @@ def previous_unit_rows(
     ``since`` is the current epoch's date, applied BEFORE "latest per leg" is
     chosen, for the reason ``previous_script_rows`` gives: a pre-boundary line
     measured a different world and must not stand in as the latest.
+
+    Main-only on both paths (``current_runs`` windowed and legacy): a line
+    whose ``head_branch`` is not ``main``, or that has none, is never a
+    candidate — the test ``unit_history`` applies, and for the reason
+    ``previous_script_rows`` gives (M3a's over-budget rows feed Brain's
+    maintenance findings in M3b).
     """
     def observed(record: dict[str, Any]) -> tuple[datetime.datetime, datetime.datetime] | None:
         at = str(record.get("at") or "")
@@ -800,6 +824,9 @@ def previous_unit_rows(
         candidates: dict[str, list[dict[str, Any]]] = {}
         for record in records:
             if not _within_epoch(record, since):
+                continue
+            if record.get("head_branch") != "main":
+                # Main-only on BOTH paths, the test `unit_history` uses.
                 continue
             python = str(record.get("python") or "")
             if current_runs is not None:
@@ -884,6 +911,11 @@ def import_history(
     ``since`` is the current epoch's date, applied BEFORE the window is taken:
     a window that reached back across a boundary would take the median of two
     different worlds, which is a number nothing ever measured either.
+
+    Main-only: a line whose ``head_branch`` is not ``main`` (or that has none)
+    is skipped before the window is taken, the test ``unit_history`` applies —
+    this median feeds the import budget, and M3a's over-budget rows feed
+    Brain's maintenance findings (M3b).
     """
     out: dict[tuple[str, str, str], list[float]] = {}
     root = Path(unit_dir)
@@ -896,6 +928,9 @@ def import_history(
         for record in records:
             package = str(record.get("package") or "")
             if not package or not _within_epoch(record, since):
+                continue
+            if record.get("head_branch") != "main":
+                # Main-only, the test `unit_history` uses (see docstring).
                 continue
             seconds = _as_float(record.get("import_s"))
             if seconds is None:

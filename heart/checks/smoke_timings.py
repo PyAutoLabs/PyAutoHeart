@@ -35,6 +35,12 @@ Deliberate choices, each one a recorded lesson:
 * **Newest non-expired artifact per name.** One row per python leg, from the
   most recent run that still has a downloadable artifact. An expired artifact
   is not data — GitHub deletes the blob and keeps the metadata.
+* **Main-only, with no fallback.** Only ``main``-branch runs are selected,
+  before "newest" is chosen: these rows are main's baseline, and M3a's
+  over-budget rows feed Brain's maintenance findings (M3b), so a PR, feature
+  or release leg must never stand in. A leg the listing shows only on other
+  branches gives no row and a ``notes`` line (``no main run in the artifact
+  window``) in the sidecar — visible, never silently absent.
 * **``seconds: null`` is never zero.** The producer emits ``null`` for an entry
   that never ran (skipped, or listed-but-missing). Counting those as 0 s would
   put fabricated rows into a dataset whose whole purpose is timing, so a null
@@ -94,7 +100,7 @@ Per-repo sidecar schema (``<name>.smoke_timings.json``)::
       "legs": [
         {"python": "3.12", "artifact_id": 42, "run_id": 7,
          "run_url": "https://github.com/OwnerX/RepoA/actions/runs/7",
-         "head_branch": "feat/x", "head_sha": "abc...",
+         "head_branch": "main", "head_sha": "abc...",
          "at": "2026-09-01T10:00:00Z",   # the artifact's created_at
          "env_profile": "smoke", "error": "",
          "cache": {"jax": "hit", "datasets": "miss", "numba": "hit",
@@ -105,7 +111,8 @@ Per-repo sidecar schema (``<name>.smoke_timings.json``)::
          "counts": {"passed": 1, "failed": 0, "skipped": 0, "timeout": 0,
                     "timed": 1},
          "total_s": 12.5}
-      ]
+      ],
+      "notes": ["smoke-timings-3.11: no main run in the artifact window"]
     }
 
 Global rollup schema (``smoke_timings.json``)::
@@ -118,6 +125,7 @@ Global rollup schema (``smoke_timings.json``)::
                  run_id, run_url, prev_s, prev_run_id, cache_jax,
                  prev_cache_jax, ratio, delta_s, state, prompt}],
      "slowed": [...], "events": [...], "errors": [{repo, error}],
+     "notes": {repo: ["smoke-timings-3.11: no main run in the artifact window"]},
      "thresholds": {...}}
 
 ``rows`` is the block the NEXT render reads back as its previous observation
@@ -181,6 +189,11 @@ DEFAULT_SMOKE_TIMINGS_THRESHOLDS = {
 
 NO_DATASET_ERROR = f"no {TIMINGS_FILENAME} in artifact"
 
+# Timing rows describe `main` and nothing else (see `select_artifacts`).
+MAIN_BRANCH = "main"
+# The sidecar note for a leg the listing shows only on other branches.
+NO_MAIN_RUN_NOTE = "no main run in the artifact window"
+
 
 # --- config ------------------------------------------------------------------
 def _load_config(config_path: Path | str = CONFIG_PATH) -> dict[str, Any]:
@@ -230,10 +243,35 @@ def _as_int(value: Any) -> int | None:
     return int(num) if num is not None else None
 
 
+def _listing_rows(listing: Any) -> list[Any]:
+    """The raw artifact objects of a listing: the REST object or a bare list."""
+    if isinstance(listing, dict):
+        raw = listing.get("artifacts") or []
+    elif isinstance(listing, list):
+        raw = listing
+    else:
+        raw = []
+    return raw if isinstance(raw, list) else []
+
+
 def select_artifacts(
-    listing: Any, pattern: re.Pattern[str] = ARTIFACT_RE
+    listing: Any, pattern: re.Pattern[str] = ARTIFACT_RE,
+    branch: str | None = MAIN_BRANCH,
 ) -> list[dict[str, Any]]:
-    """The newest non-expired ``smoke-timings-<py>`` artifact per python leg.
+    """The newest non-expired ``smoke-timings-<py>`` artifact per python leg,
+    among ``branch`` (``main``) runs ONLY.
+
+    Main-only because these rows are the baseline of a ``main`` budget: M3a's
+    over-budget rows feed Brain's maintenance findings (M3b), and a PR or
+    feature-branch leg would put a branch's timing on main's ledger. Every
+    other branch's artifact is skipped BEFORE "newest per leg" is chosen, so a
+    newer PR run never displaces an older ``main`` one. There is no fallback:
+    a leg with no ``main`` artifact in the listing gives no row at all, and
+    ``legs_without_branch`` names it so the sidecar can say so. A run from a
+    fork (``head_repository_id`` and ``repository_id`` both present and
+    different) is skipped too: a fork's branch called ``main`` is not main.
+    ``branch=None``
+    is the any-branch selection ``legs_without_branch`` compares against.
 
     Accepts the REST ``{"artifacts": [...]}`` object the shell leg fetches and
     a bare list. Anything that is not an artifact object — a 404 body, a string,
@@ -249,17 +287,8 @@ def select_artifacts(
     ``unit_timings`` passes its own ``unit-timings-<py>`` regex here rather than
     growing a second copy of it that could drift.
     """
-    if isinstance(listing, dict):
-        raw = listing.get("artifacts") or []
-    elif isinstance(listing, list):
-        raw = listing
-    else:
-        raw = []
-    if not isinstance(raw, list):
-        return []
-
     best: dict[str, dict[str, Any]] = {}
-    for art in raw:
+    for art in _listing_rows(listing):
         if not isinstance(art, dict):
             continue
         name = str(art.get("name") or "")
@@ -274,6 +303,15 @@ def select_artifacts(
             continue
         run = art.get("workflow_run")
         run = run if isinstance(run, dict) else {}
+        if branch is not None and str(run.get("head_branch") or "") != branch:
+            # Main-only: a PR / feature / release leg is not main's timing.
+            continue
+        head_repo = _as_int(run.get("head_repository_id"))
+        base_repo = _as_int(run.get("repository_id"))
+        if (branch is not None and head_repo is not None
+                and base_repo is not None and head_repo != base_repo):
+            # A fork PR whose branch is called `main` is still not main.
+            continue
         row = {
             "id": art_id,
             "name": name,
@@ -287,6 +325,31 @@ def select_artifacts(
         if current is None or row["created_at"] > current["created_at"]:
             best[name] = row
     return [best[name] for name in sorted(best)]
+
+
+def legs_without_branch(
+    listing: Any, pattern: re.Pattern[str] = ARTIFACT_RE,
+    branch: str = MAIN_BRANCH,
+) -> list[str]:
+    """Artifact names the listing holds ONLY on branches other than ``branch``.
+
+    ``select_artifacts`` drops such a leg silently, by design (no fallback to
+    another branch). This names it, so the sidecar can carry a
+    ``no main run in the artifact window`` note and a leg that vanished from
+    ``main``'s view never renders as a leg that was never there.
+    """
+    on_branch = {art["name"] for art in select_artifacts(listing, pattern, branch)}
+    anywhere = {art["name"] for art in select_artifacts(listing, pattern, None)}
+    return sorted(anywhere - on_branch)
+
+
+def branch_notes(
+    listing: Any, pattern: re.Pattern[str] = ARTIFACT_RE,
+    branch: str = MAIN_BRANCH,
+) -> list[str]:
+    """The sidecar ``notes`` for ``legs_without_branch``: one line per leg."""
+    return [f"{name}: {NO_MAIN_RUN_NOTE}"
+            for name in legs_without_branch(listing, pattern, branch)]
 
 
 def parse_timings(text: str) -> tuple[dict[str, Any] | None, str]:
@@ -570,6 +633,7 @@ def build_sidecar(
     legs: list[dict[str, Any]],
     ts: str,
     error: str = "",
+    notes: list[str] | None = None,
 ) -> dict[str, Any]:
     """Construct one repo's smoke_timings sidecar.
 
@@ -582,11 +646,15 @@ def build_sidecar(
     repo with no slow scripts. A single leg that failed to download keeps its
     provenance (run, python, url) with its own ``error`` and no entries — one
     leg's 403 must not lose the other leg.
+
+    ``notes`` are the legs the listing shows only on non-``main`` branches
+    (``branch_notes``): such a leg gives no row (timings are main-only, with no
+    fallback), and the note keeps it visible rather than silently absent.
     """
     if error:
         return {
             "name": name, "group": group, "owner": owner, "error": error,
-            "ts": ts, "legs": [],
+            "ts": ts, "legs": [], "notes": [],
         }
 
     out_legs: list[dict[str, Any]] = []
@@ -635,6 +703,7 @@ def build_sidecar(
     return {
         "name": name, "group": group, "owner": owner, "error": "",
         "ts": ts, "legs": out_legs,
+        "notes": [str(note) for note in (notes or []) if note],
     }
 
 
@@ -766,6 +835,7 @@ def aggregate(
     rows: list[dict[str, Any]] = []
     events: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
+    notes: dict[str, list[str]] = {}
 
     def _name_of(side: Any) -> str:
         return str(side.get("name") or "") if isinstance(side, dict) else ""
@@ -774,6 +844,11 @@ def aggregate(
         if not isinstance(side, dict):
             continue
         repo = str(side.get("name") or "")
+        side_notes = [str(n) for n in (side.get("notes") or [])
+                      if n] if isinstance(side.get("notes"), list) else []
+        if side_notes:
+            # e.g. "no main run in the artifact window": visible in Heart state.
+            notes[repo] = side_notes
         if side.get("error"):
             errors.append({"repo": repo, "error": str(side["error"])})
             continue
@@ -888,6 +963,9 @@ def aggregate(
         "slowed": [r for r in rows if r.get("state") == "warn"],
         "events": events,
         "errors": errors,
+        # Per-repo sidecar notes (a leg with no main run in the artifact
+        # window), keyed by repo; only repos that have any.
+        "notes": notes,
         "thresholds": thr,
         "budgets": bud,
         # The previous board's over_budget items, whole: the dashboard carries
@@ -1084,13 +1162,16 @@ def main(argv: list[str] | None = None) -> int:
 
     error = ns.fetch_error
     legs: list[dict[str, Any]] = []
+    notes: list[str] = []
     if not error:
         listing, listing_error = _read_listing(ns.listing)
         error = listing_error
         if not error:
             legs = read_downloads(select_artifacts(listing), ns.downloads or None)
+            notes = branch_notes(listing)
 
-    sidecar = build_sidecar(ns.name, ns.group, ns.owner, legs, ts, error=error)
+    sidecar = build_sidecar(ns.name, ns.group, ns.owner, legs, ts, error=error,
+                            notes=notes)
     _write(Path(ns.out), sidecar)
     print(repo_summary_line(sidecar))
     return 0
