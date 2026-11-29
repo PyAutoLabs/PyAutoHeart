@@ -7,6 +7,7 @@ and a bare `- off` entry parsing as a YAML boolean — are asserted directly.
 
 from __future__ import annotations
 
+import datetime as _dt
 import json
 
 from heart.checks import no_run_census as nrc
@@ -235,3 +236,114 @@ def test_main_missing_writes_present_false(tmp_path, monkeypatch, capsys):
     assert rc == 0
     assert json.loads(out.read_text())["present"] is False
     assert "no no_run.yaml" in capsys.readouterr().out
+
+
+# --- the weekly re-time join (slice M2) ----------------------------------------
+
+RETIME_SAMPLE = """\
+scripts:
+  - imaging/scrape_jax         # SLOW 2026-07-30 - re-measured: times out at the real 300s cap
+  - imaging/viz_jit            # SLOW 2026-07-30 - times out at the 300s cap
+  - imaging/release_heavy.py   # SLOW 2026-07-14 - exceeds the 1800s mode=release cap
+  - imaging/oom_jit            # SLOW 2026-07-30 - local re-measurement OOM-killed (SIGKILL) at 132s
+  - imaging/broken.py          # NEEDS_FIX 2026-07-14 - raises on the new API
+"""
+NOW = _dt.datetime(2026, 11, 29, 12, 0, tzinfo=_dt.timezone.utc)
+
+
+def _meas(path, passed=True, seconds=212.4, at="2026-11-29T03:00:00Z"):
+    return {"path": path, "cap_s": 300.0, "seconds": seconds, "passed": passed,
+            "measured_at": at, "env_profile": "profile_smoke.yaml",
+            "run_url": "https://github.com/OwnerX/Heart/actions/runs/77"}
+
+
+def _retimed(measurements, now=NOW):
+    side = nrc.build_sidecar("RepoT", "workspaces_test", RETIME_SAMPLE, "T",
+                             measurements=measurements, now=now)
+    return side, {r["entry"]: r for r in side["rows"]}
+
+
+def test_sidecar_attaches_a_fresh_retime_and_counts_it_measured():
+    side, rows = _retimed([_meas("scripts/imaging/scrape_jax.py"),
+                           _meas("scripts/imaging/viz_jit.py", passed=False, seconds=300.4)])
+    row = rows["imaging/scrape_jax"]
+    assert (row["cap_s"], row["seconds"], row["passed"]) == (300.0, 212.4, True)
+    assert row["measured_at"] == "2026-11-29T03:00:00Z"
+    assert row["env_profile"] == "profile_smoke.yaml"
+    assert row["run_url"].endswith("/runs/77")
+    # measured comes from the data, although the reason names only the cap.
+    assert row["measured"] is True
+    assert rows["imaging/viz_jit"]["passed"] is False      # a timeout is a result
+    assert rows["imaging/viz_jit"]["measured"] is True
+    assert side["unmeasured_slow"] == 0
+    # The prompt agrees with the data-driven measured flag.
+    assert "with no measurement" not in row["prompt"]
+
+
+def test_sidecar_without_a_retime_keeps_the_regex_measured_flag():
+    side, rows = _retimed([])
+    assert rows["imaging/scrape_jax"]["measured"] is False
+    assert "passed" not in rows["imaging/scrape_jax"]
+    assert side["unmeasured_slow"] == 2
+
+
+def test_sidecar_ignores_a_retime_older_than_fourteen_days():
+    side, rows = _retimed([_meas("scripts/imaging/scrape_jax.py",
+                                 at="2026-11-10T03:00:00Z")])
+    assert "passed" not in rows["imaging/scrape_jax"]
+    assert rows["imaging/scrape_jax"]["measured"] is False
+
+
+def test_sidecar_marks_ral_sized_slow_rows_skipped():
+    _side, rows = _retimed([_meas("scripts/imaging/release_heavy.py")])
+    assert rows["imaging/release_heavy.py"]["retime"].startswith("skipped (release cap")
+    assert "passed" not in rows["imaging/release_heavy.py"]   # never attached
+    assert rows["imaging/oom_jit"]["retime"].startswith("skipped (killed")
+    assert "retime" not in rows["imaging/scrape_jax"]
+    assert "retime" not in rows["imaging/broken.py"]          # NEEDS_FIX: untouched
+
+
+def test_rollup_rows_carry_the_retime_fields_and_skip_marks():
+    side, _rows_ = _retimed([_meas("scripts/imaging/scrape_jax.py")])
+    roll = nrc.aggregate([side], "T")
+    by = {r["entry"]: r for r in roll["rows"]}
+    assert by["imaging/scrape_jax"]["passed"] is True
+    assert by["imaging/scrape_jax"]["cap_s"] == 300.0
+    assert by["imaging/release_heavy.py"]["retime"].startswith("skipped (")
+
+
+def _artifact(art_id, branch, created, run_id):
+    return {"id": art_id, "name": "no-run-retime-RepoT", "expired": False,
+            "created_at": created,
+            "workflow_run": {"id": run_id, "head_branch": branch,
+                             "head_repository_id": 1, "repository_id": 1}}
+
+
+def test_main_joins_only_the_main_artifact(tmp_path, monkeypatch):
+    """A newer feature-branch retime never displaces main's (#382's rule)."""
+    monkeypatch.setenv("HEART_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("NO_COLOR", "1")
+    today = _dt.datetime.now(_dt.timezone.utc)
+    main_at = (today - _dt.timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    branch_at = (today - _dt.timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    listing = tmp_path / "listing.json"
+    listing.write_text(json.dumps({"artifacts": [
+        _artifact(11, "main", main_at, 501), _artifact(12, "feature", branch_at, 502)]}))
+    dl = tmp_path / "dl"
+    for art_id, status in ((11, "passed"), (12, "timeout")):
+        (dl / str(art_id)).mkdir(parents=True)
+        (dl / str(art_id) / "smoke_timings.json").write_text(json.dumps({
+            "schema": "smoke_timings/1", "env_profile": "profile_smoke.yaml",
+            "entries": [{"entry": "scripts/imaging/scrape_jax.py", "status": status,
+                         "seconds": 200.0 if status == "passed" else 300.2,
+                         "cap_s": 300.0}]}))
+    out = tmp_path / "RepoT.no_run_census.json"
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(RETIME_SAMPLE))
+    rc = nrc.main(["--name", "RepoT", "--group", "workspaces_test", "--ts", "T",
+                   "--retime-listing", str(listing), "--retime-downloads", str(dl),
+                   "--retime-repo", "OwnerX/Heart", "--out", str(out)])
+    assert rc == 0
+    rows = {r["entry"]: r for r in json.loads(out.read_text())["rows"]}
+    row = rows["imaging/scrape_jax"]
+    assert row["passed"] is True and row["seconds"] == 200.0
+    assert row["run_url"] == "https://github.com/OwnerX/Heart/actions/runs/501"

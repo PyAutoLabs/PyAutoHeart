@@ -18,13 +18,53 @@
 # workspaces_test, howto) — asking a library for one would manufacture a repo
 # full of false "missing" rows.
 #
-# Observer boundary: everything written lives under $HEART_STATE_DIR.
+# SLOW rows also get the weekly re-time joined on (slice M2): the newest main
+# `no-run-retime-<name>` artifact of this repo's re-time workflow, attached by
+# `heart.checks.no_run_retime` only within 14 days, and RAL-sized rows marked
+# `retime: skipped (<why>)`.
+#
+# Observer boundary: everything written lives under $HEART_STATE_DIR (plus
+# mktemp scratch, cleaned up per repo).
 
 set -u
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../_common.sh"
 
 _NO_RUN_PATH="contents/config/build/no_run.yaml"
 _NO_RUN_GROUPS="workspaces workspaces_test howto"
+
+# The weekly re-time (heart/checks/no_run_retime.py, .github/workflows/
+# no-run-retime.yml) uploads `no-run-retime-<workspace>` artifacts to THIS
+# repo. Its slug comes from the polled-repo registry (or the Actions env), so
+# no owner is named here.
+_retime_repo() {
+  if [[ "${GITHUB_REPOSITORY:-}" == */PyAutoHeart ]]; then
+    printf '%s' "$GITHUB_REPOSITORY"
+    return 0
+  fi
+  load_repos_yaml | awk '$1 ~ /\/PyAutoHeart$/ {print $1; exit}'
+}
+
+# Fetch the newest MAIN `no-run-retime-<name>` artifact into a scratch dir and
+# print the census flags that hand it to Python, or nothing. Selection is
+# `smoke_timings.select_artifacts` (main-only, #382) via `no_run_retime select`.
+# Any failure costs the join, never the census row.
+_retime_flags() {
+  local name="$1" scratch="$2" slug listing id artifact_name
+  slug="$(_retime_repo)"
+  [[ -z "$slug" ]] && return 0
+  listing="$scratch/listing.json"
+  gh api "repos/$slug/actions/artifacts?name=no-run-retime-$name&per_page=30" \
+    >"$listing" 2>/dev/null || return 0
+  while read -r id artifact_name; do
+    [[ -z "$id" ]] && continue
+    if gh api "repos/$slug/actions/artifacts/$id/zip" >"$scratch/$id.zip" 2>/dev/null; then
+      unzip -o -q "$scratch/$id.zip" -d "$scratch/$id" 2>/dev/null || true
+    fi
+    rm -f "$scratch/$id.zip"
+  done < <(PYTHONPATH="$HEART_HOME" python3 -m heart.checks.no_run_retime select <"$listing")
+  printf -- '--retime-listing %s --retime-downloads %s --retime-repo %s' \
+    "$listing" "$scratch" "$slug"
+}
 
 census_one_repo() {
   local owner_name="$1"
@@ -59,9 +99,19 @@ census_one_repo() {
   fi
   rm -f "$err"
 
+  # Only a repo with SLOW rows can have a re-time to join.
+  local scratch retime=()
+  scratch="$(mktemp -d)"
+  if grep -q '#[[:space:]]*SLOW' <<<"$body"; then
+    # Word-split on purpose: mktemp paths and the slug carry no spaces.
+    # shellcheck disable=SC2207
+    retime=($(_retime_flags "$name" "$scratch"))
+  fi
+
   printf '%s' "$body" | PYTHONPATH="$HEART_HOME" python3 -m heart.checks.no_run_census \
-    --name "$name" --group "$group" --ts "$ts" \
+    --name "$name" --group "$group" --ts "$ts" "${retime[@]}" \
     --out "$HEART_PER_REPO_DIR/$name.no_run_census.json"
+  rm -rf "$scratch"
 }
 
 check_no_run_census_all() {

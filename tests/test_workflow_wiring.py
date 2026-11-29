@@ -698,3 +698,59 @@ def test_the_undefined_name_check_catches_the_365_shape():
     assert _undefined_names(fine) == []
     with pytest.raises(SyntaxError):
         _undefined_names("def broken(:\n")
+
+
+# --- the weekly no-run re-time (slice M2, PyAutoHeart#383) -------------------
+
+def _retime_steps(name):
+    return {s.get("name", ""): s for s in _load("no-run-retime.yml")["jobs"][name]["steps"]}
+
+
+def test_no_run_retime_is_weekly_plus_dispatch():
+    triggers = _triggers(_load("no-run-retime.yml"))
+    assert set(triggers) == {"schedule", "workflow_dispatch"}
+    assert triggers["schedule"] == [{"cron": "17 2 * * 0"}]
+
+
+def test_no_run_retime_permissions_are_read_only_and_secret_free():
+    data = _load("no-run-retime.yml")
+    assert data["permissions"] == {"contents": "read", "actions": "read"}
+    assert "secrets." not in (WORKFLOWS / "no-run-retime.yml").read_text()
+
+
+def test_no_run_retime_runs_on_one_python_leg():
+    data = _load("no-run-retime.yml")
+    job = data["jobs"]["retime"]
+    assert job["needs"] == "plan"
+    assert job["strategy"]["matrix"] == "${{ fromJSON(needs.plan.outputs.matrix) }}"
+    pythons = {s["with"]["python-version"] for s in job["steps"]
+               if str(s.get("uses", "")).startswith("actions/setup-python")}
+    assert pythons == {"3.12"}
+
+
+def test_no_run_retime_plans_from_the_census():
+    steps = _retime_steps("plan")
+    run = "\n".join(s.get("run", "") for s in steps.values())
+    assert "bash heart/checks/no_run_census.sh" in run
+    assert "heart.checks.no_run_retime plan" in run
+
+
+def test_no_run_retime_runs_the_list_under_the_300s_smoke_cap():
+    steps = _retime_steps("retime")
+    (run_step,) = [s for n, s in steps.items() if n.startswith("Re-time")]
+    assert run_step["env"]["BUILD_SCRIPT_TIMEOUT"] == "300"
+    body = run_step["run"]
+    assert "run_python.py" in body and "--list" in body and "--report-dir test-results" in body
+    assert "--env-config" not in body            # the smoke profile, by default
+    # A timeout is the measurement: the runner's exit 1 never fails the job.
+    assert "set +e" in body and body.rstrip().endswith("exit 0")
+
+
+def test_no_run_retime_uploads_its_artifact_always():
+    steps = _retime_steps("retime")
+    (upload,) = [s for s in steps.values()
+                 if str(s.get("uses", "")).startswith("actions/upload-artifact")]
+    assert upload["if"] == "always()"
+    assert upload["with"]["name"] == "no-run-retime-${{ matrix.workspace }}"
+    from heart.checks.no_run_retime import ARTIFACT_PREFIX
+    assert upload["with"]["name"].startswith(ARTIFACT_PREFIX)

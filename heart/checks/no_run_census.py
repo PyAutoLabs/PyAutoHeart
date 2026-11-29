@@ -39,15 +39,33 @@ find. Hence the negative lookahead on ``cap`` in :data:`SECONDS_RE`.
 Per-repo sidecar (``<name>.no_run_census.json``)::
 
     {"name", "group", "present", "slow", "needs_fix", "permanent",
-     "unmeasured_slow", "rows": [{entry, marker, date, reason, measured, prompt}],
+     "unmeasured_slow", "rows": [{entry, marker, date, reason, measured, prompt,
+                                  [cap_s, seconds, passed, measured_at,
+                                   env_profile, run_url] | [retime]}],
      "ts"}
+
+**The weekly re-time (slice M2, ``heart/checks/no_run_retime.py``).** A SLOW
+row the weekly ``no-run-retime.yml`` run re-ran under the smoke cap, with a
+result from a ``main`` run (``smoke_timings.select_artifacts``) no older than
+14 days, carries six more fields: ``cap_s`` (the cap the runner applied, from
+the dataset — 300, never the 1800 s release cap a reason mentions),
+``seconds`` (the runner's own measurement), ``passed`` (true only for a pass;
+a timeout is ``false``), ``measured_at`` (UTC upload time), ``env_profile``
+(the profile the script ran under) and ``run_url``. Such a row is
+``measured: true`` from the data, whatever its reason text says. A SLOW row
+the re-time never runs — RAL-sized (a kill, the release cap or mode, 1800 s or
+more, hours) or not one script — carries ``retime: "skipped (<why>)"``
+instead. Rows without either are simply not re-timed yet. Every field passes
+through ``aggregate`` into the rollup rows unchanged.
 
 ``present: false`` is honest data, not an error: at least one workspace_test repo
 genuinely has no ``no_run.yaml`` at all.
 
 Global rollup (``no_run_census.json``): ``{"ts", "totals", "repos", "rows"}``,
 where ``rows`` is the actionable set only (unmeasured SLOW first, then
-NEEDS_FIX, then measured SLOW), worst first, each with its repo and prompt.
+NEEDS_FIX, then measured SLOW), worst first, each with its repo and prompt,
+plus the re-time fields or the ``retime`` skip mark above when the row has
+them.
 """
 
 from __future__ import annotations
@@ -155,11 +173,36 @@ def parse_no_run(text: str, repo: str) -> list[dict[str, Any]]:
     return rows
 
 
+def apply_retime(rows: list[dict[str, Any]], repo: str,
+                 measurements: list[dict[str, Any]] | None,
+                 now: datetime.datetime | None = None) -> list[dict[str, Any]]:
+    """Join the weekly re-time (``no_run_retime``) onto parsed rows.
+
+    A fresh measurement (``FRESH_DAYS``) adds ``cap_s``/``seconds``/``passed``/
+    ``measured_at``/``env_profile``/``run_url`` and makes ``measured`` true from
+    data; a RAL-sized or unresolvable SLOW row gains ``retime: "skipped (<why>)"``.
+    The prompt is re-derived so it agrees with the data-driven ``measured``."""
+    from heart.checks import no_run_retime
+
+    joined = no_run_retime.join_rows(rows, measurements or [], now)
+    for row in joined:
+        row["prompt"] = row_prompt(repo, row["entry"], row["marker"], row["date"],
+                                   row["reason"], bool(row["measured"]))
+    return joined
+
+
 def build_sidecar(
-    name: str, group: str, text: str, ts: str, present: bool = True
+    name: str, group: str, text: str, ts: str, present: bool = True,
+    measurements: list[dict[str, Any]] | None = None,
+    now: datetime.datetime | None = None,
 ) -> dict[str, Any]:
-    """One repo's census sidecar. ``present=False`` => no ``no_run.yaml`` at all."""
+    """One repo's census sidecar. ``present=False`` => no ``no_run.yaml`` at all.
+
+    ``measurements`` are this repo's weekly re-time rows
+    (``no_run_retime.read_measurements``); ``now`` is the freshness clock."""
     rows = parse_no_run(text, name) if present else []
+    if present:
+        rows = apply_retime(rows, name, measurements, now)
     slow = [r for r in rows if r["marker"] == SLOW]
     return {
         "name": name,
@@ -279,6 +322,12 @@ def main(argv: list[str] | None = None) -> int:
                     help="this repo has no config/build/no_run.yaml (honest data, not an error)")
     ap.add_argument("--per-repo-dir", default="",
                     help="where the sidecars live (default: $HEART_STATE_DIR/per-repo)")
+    ap.add_argument("--retime-listing", default="",
+                    help="the Heart repo's no-run-retime-<name> artifact listing (JSON)")
+    ap.add_argument("--retime-downloads", default="",
+                    help="extracted artifacts, one <artifact id>/ directory each")
+    ap.add_argument("--retime-repo", default="",
+                    help="owner/name of the repo the retime runs live in (for run_url)")
     ns = ap.parse_args(argv)
 
     ts = ns.ts or datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -297,7 +346,18 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--name is required outside --aggregate mode")
 
     text = "" if ns.missing else sys.stdin.read()
-    sidecar = build_sidecar(ns.name, ns.group, text, ts, present=not ns.missing)
+    measurements: list[dict[str, Any]] = []
+    if ns.retime_listing and ns.retime_downloads:
+        from heart.checks import no_run_retime
+
+        try:
+            listing = json.loads(Path(ns.retime_listing).read_text())
+        except (OSError, ValueError):
+            listing = {}
+        measurements = no_run_retime.read_measurements(
+            listing, ns.retime_downloads, ns.retime_repo, ns.name)
+    sidecar = build_sidecar(ns.name, ns.group, text, ts, present=not ns.missing,
+                            measurements=measurements)
     _write(Path(ns.out), sidecar)
     print(repo_summary_line(sidecar))
     return 0
