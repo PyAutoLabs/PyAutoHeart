@@ -17,10 +17,14 @@ Three properties make it safe to load into every library's required gate:
 * IT RESPECTS ``filterwarnings``. A warning a library ignores never reaches
   ``pytest_warning_recorded``, by pytest's own design, so it is never recorded.
 
-Log records are taken by a handler on the root logger (re-attached before each
-test, since a library's ``logging.config`` call may clear root handlers), not
-by parsing ``report.caplog``: that is formatted text whose layout each library
-may override with ``log_format``.
+Log records are taken by a handler on the root logger, not by parsing
+``report.caplog``: that is formatted text whose layout each library may
+override with ``log_format``. The handler is re-attached (idempotently, and
+first) at the start of each test and of its setup, call and teardown phases,
+because a library's ``logging.config.dictConfig`` clears root handlers, and
+the stack's autouse ``set_config_path`` fixture runs one during setup. One
+visible side effect: a test that counts ``logging.getLogger().handlers``
+sees one more handler than it would without the plugin.
 
 Prints from passing tests are deliberately out of scope.
 """
@@ -34,6 +38,8 @@ import logging
 import os
 import sys
 from pathlib import Path
+
+import pytest
 
 try:  # imported as heart.pytest_cli_noise (the Heart's own tests)
     from . import cli_noise
@@ -173,6 +179,23 @@ class Recorder:
         self.nodeid = nodeid
         self._attach()
 
+    # A fixture's dictConfig in setup (or a test's in call) clears the root
+    # handlers; re-attach before every phase, ahead of the test's own code.
+    @pytest.hookimpl(tryfirst=True)
+    @_safe
+    def pytest_runtest_setup(self, item):
+        self._attach()
+
+    @pytest.hookimpl(tryfirst=True)
+    @_safe
+    def pytest_runtest_call(self, item):
+        self._attach()
+
+    @pytest.hookimpl(tryfirst=True)
+    @_safe
+    def pytest_runtest_teardown(self, item, nextitem):
+        self._attach()
+
     @_safe
     def pytest_runtest_logfinish(self, nodeid, location):
         self.nodeid = ""
@@ -196,7 +219,10 @@ class Recorder:
             "repo": self.repo,
             "python": "%d.%d" % sys.version_info[:2],
             "at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "records": sorted(self.records.values(), key=lambda r: r["key"]),
+            # copy() first: a background thread's log record landing
+            # mid-sort must not abort the payload and drop every row.
+            "records": sorted(self.records.copy().values(),
+                              key=lambda r: r["key"]),
         }
         if self.errors:
             out["error"] = self.errors[0]

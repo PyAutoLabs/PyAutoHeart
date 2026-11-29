@@ -10,8 +10,10 @@ module turns one raw record into the stable key the board counts by::
 The same jax DeprecationWarning naming 0.4.30 on one run and 0.5.1 on the next
 must be ONE key, or every dependency bump looks like a new noise source and the
 fixed one never looks fixed. So the message is normalised: first line only,
-absolute paths to their basename, hex addresses to ``<addr>``, versions to
-``<v>`` and other numbers to ``<n>``, long quoted values to ``<str>``,
+absolute paths to their basename, hex addresses to ``<addr>``, hex
+identifiers and UUIDs (autofit's 32-hex search identifiers among them) to
+``<hash>``, compact and ISO timestamps to ``<ts>``, versions to ``<v>`` and
+other numbers to ``<n>``, long quoted values to ``<str>``,
 whitespace collapsed, and the result cut at a word near 120 characters.
 
 STDLIB ONLY, and import-free of the rest of ``heart``: the library CI does not
@@ -36,6 +38,9 @@ FIRST_PARTY_PACKAGES = frozenset({
 })
 
 SCRIPT = "<script>"
+UNKNOWN = "<unknown>"
+_DRIVE_RE = re.compile(r"^[A-Za-z]:/")
+_BRACKETED_RE = re.compile(r"^<([^\s<>]+)[^<>]*>$")
 MAX_MSG = 120
 _LONG_QUOTE = 40
 
@@ -48,6 +53,21 @@ _PATH_RE = re.compile(
     r"([^\s'\"():,;\[\]{}<>/\\]+)"
 )
 _ADDR_RE = re.compile(r"\b0x[0-9a-fA-F]+\b")
+# A hex identifier: 8+ hex characters with at least one letter AND one digit
+# (so an English word made of a-f letters is left alone), optionally followed
+# by dash groups (a UUID). Bounded by non-alphanumerics, not \b, so
+# ``samples_<hash>`` still matches across the underscore.
+_HASH_RE = re.compile(
+    r"(?<![0-9A-Za-z])(?=[0-9a-f-]*[a-f])(?=[0-9a-f-]*[0-9])"
+    r"[0-9a-f]{8,}(?:-[0-9a-f]{4,})*(?![0-9A-Za-z])",
+    re.IGNORECASE,
+)
+# A timestamp: compact (20261129T225004Z) or ISO (2026-11-29T22:50:04.1+00:00).
+_TS_RE = re.compile(
+    r"(?<![0-9A-Za-z])(?:\d{8}T\d{6}(?:\.\d+)?Z?"
+    r"|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)"
+    r"(?![0-9A-Za-z])"
+)
 # A version: v-prefixed (v1.2) or three-plus dotted parts (0.4.30, 1.26.4rc1).
 _VERSION_RE = re.compile(
     r"(?<![\w.])(?:v\d+(?:\.\d+)+|\d+(?:\.\d+){2,})"
@@ -67,6 +87,8 @@ def normalise(msg) -> str:
     text = lines[0] if lines else ""
     text = _PATH_RE.sub(lambda m: m.group(1), text)
     text = _ADDR_RE.sub("<addr>", text)
+    text = _TS_RE.sub("<ts>", text)
+    text = _HASH_RE.sub("<hash>", text)
     text = _VERSION_RE.sub("<v>", text)
     text = _NUMBER_RE.sub("<n>", text)
     text = _QUOTED_RE.sub("<str>", text)
@@ -98,10 +120,16 @@ def module_of(filename, roots=()) -> str:
     root and the import roots) the file sits under, else everything before
     the first PyAuto package directory. A file outside any package is a
     ``<script>``; the caller keeps its path as evidence.
+
+    A filename that is not an absolute path is not a file at all
+    (``<frozen importlib._bootstrap>``, ``<string>``, ``sys``): it becomes
+    its bracketed name's first word (``<frozen>``, ``<string>``) or
+    ``<unknown>``, and is third party.
     """
     path = str(filename or "").replace("\\", "/")
-    if not path:
-        return SCRIPT
+    if not (path.startswith("/") or _DRIVE_RE.match(path)):
+        bracketed = _BRACKETED_RE.match(path.strip())
+        return "<%s>" % bracketed.group(1) if bracketed else UNKNOWN
     for regex in (_SITE_RE, _STDLIB_RE):
         if regex.match(path):
             return _dotted(regex.sub("", path, count=1)) or SCRIPT
@@ -132,6 +160,8 @@ def origin(module) -> str:
     module = str(module or "")
     if module == SCRIPT:
         return "first_party"
+    if module.startswith("<"):  # <frozen>, <string>, <unknown>: not a file
+        return "third_party"
     top = module.split(".", 1)[0]
     if top in FIRST_PARTY_PACKAGES or top.startswith("test_auto"):
         return "first_party"

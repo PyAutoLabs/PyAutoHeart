@@ -40,7 +40,28 @@ def test_addresses_and_paths_do_not_split_keys():
     assert normalise(one) == normalise(two) == "<Grid object at <addr>> read general.yaml"
 
 
+def test_two_autofit_identifiers_are_one_key():
+    """autofit names every search by a 32-hex identifier; one key per message,
+    not one per search (library proof: ~100 keys of count 1 before)."""
+    a = noise_key("R", "log.WARNING", "autofit.results.enrich",
+                  "fn returned a float for e97671c16b0b1070fb51af9d229d69cd")
+    b = noise_key("R", "log.WARNING", "autofit.results.enrich",
+                  "fn returned a float for 0a07dba1c2d3e4f5a6b7c8d9e0f1a2b3")
+    assert a == b == "noise:R:log.WARNING:autofit.results.enrich:fn returned a float for <hash>"
+
+
 @pytest.mark.parametrize("raw, want", [
+    ("load e97671c16b0b1070fb51af9d229d69cd", "load <hash>"),
+    # A digit-led hash is not a number followed by letters.
+    ("load 0a07dba1c2d3e4f5a6b7c8d9e0f1a2b3", "load <hash>"),
+    ("id F2C1E3A0-1B7D-4C2E-9F00-123456789ABC ok", "id <hash> ok"),
+    ("samples_e97671c16b0b1070fb51af9d229d69cd.json", "samples_<hash>.json"),
+    # A path whose basename is a hash is still <hash>.
+    ("see /out/run/e97671c16b0b1070fb51af9d229d69cd", "see <hash>"),
+    ("moved to failed_20261129T225004Z now", "moved to failed_<ts> now"),
+    ("at 2026-11-29T22:50:04.12+00:00", "at <ts>"),
+    # Words made only of a-f letters, and long plain numbers, are not hashes.
+    ("deadbeefcafe decade accessed 12345678", "deadbeefcafe decade accessed <n>"),
     ("first line\nsecond line", "first line"),
     ("took 3.5s over 12 steps", "took <n>s over <n> steps"),
     ("numpy 1.26.4rc1 and v2.0", "numpy <v> and <v>"),
@@ -77,7 +98,12 @@ def test_long_messages_are_cut_at_a_word():
     # A one-segment root would swallow everything; it is ignored.
     ("/tmp/pkg/mod.py", ("/tmp",), "<script>"),
     ("/home/u/ws/scripts/my-script.py", (), "<script>"),
-    ("", (), "<script>"),
+    # Not a path at all: not a file, so not a script either.
+    ("", (), "<unknown>"),
+    ("sys", (), "<unknown>"),
+    ("relative/mod.py", (), "<unknown>"),
+    ("<frozen importlib._bootstrap>", (), "<frozen>"),
+    ("<string>", (), "<string>"),
 ])
 def test_module_of(filename, roots, want):
     assert module_of(filename, roots) == want
@@ -88,6 +114,9 @@ def test_module_of(filename, roots, want):
     ("autolens.lens.tracer", "first_party"),
     ("test_autofit.test_x", "first_party"),
     ("<script>", "first_party"),
+    ("<frozen>", "third_party"),
+    ("<string>", "third_party"),
+    ("<unknown>", "third_party"),
     ("jax._src.deprecations", "third_party"),
     ("autograd.numpy", "third_party"),
     ("numpy", "third_party"),

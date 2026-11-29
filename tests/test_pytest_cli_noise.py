@@ -98,6 +98,52 @@ def test_an_ignored_warning_is_never_recorded(pytester):
     assert [r["warncls"] for r in rows] == ["FutureWarning"]
 
 
+def test_a_dictconfig_in_setup_does_not_lose_the_call_phase_records(pytester):
+    """The stack's autouse set_config_path -> conf.instance.push runs a
+    dictConfig during setup, which clears the root handlers."""
+    pytester.makepyfile(test_dictconfig="""
+        import logging
+        import logging.config
+        import pytest
+
+        @pytest.fixture(autouse=True)
+        def reconfigure_logging():
+            logging.config.dictConfig({
+                "version": 1,
+                "disable_existing_loggers": False,
+                "root": {"level": "WARNING", "handlers": []},
+            })
+
+        def test_it():
+            logging.getLogger("autofit.search").warning("after dictConfig")
+    """)
+    _run(pytester, "-p", PLUGIN).assert_outcomes(passed=1)
+    rows = _noise(pytester)["records"]
+    assert [r["msg"] for r in rows] == ["after dictConfig"]
+    assert rows[0]["first_nodeid"] == "test_dictconfig.py::test_it"
+
+
+def test_a_record_landing_mid_payload_cannot_drop_the_rows(tmp_path):
+    """A background thread's log record mutates the dict while the payload
+    is sorted; the payload works from a copy."""
+    from types import SimpleNamespace
+
+    from heart import pytest_cli_noise
+
+    config = SimpleNamespace(rootpath=tmp_path,
+                             invocation_params=SimpleNamespace(dir=tmp_path))
+    recorder = pytest_cli_noise.Recorder(config)
+    recorder._add("warning", "UserWarning", "autofit.x", "one", "t::a")
+
+    class Racing(dict):
+        def values(self):  # what iterating the live dict raises mid-race
+            raise RuntimeError("dictionary changed size during iteration")
+
+    recorder.records = Racing(recorder.records)
+    payload = recorder.payload()
+    assert [r["msg"] for r in payload["records"]] == ["one"]
+
+
 def test_the_outcome_and_exit_code_match_a_plain_run(pytester):
     pytester.makepyfile(test_suite=SUITE)
     plain = _run(pytester)
