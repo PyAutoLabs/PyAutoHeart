@@ -120,15 +120,47 @@ def test_unresolvable_slow_entry_is_skipped_with_a_note():
                                 "why": "unresolvable entry"}]
 
 
+def _scripts(tmp_path, *paths):
+    for rel in paths:
+        f = tmp_path / "scripts" / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("")
+    return tmp_path / "scripts"
+
+
 def test_list_drops_scripts_not_on_disk(tmp_path, capsys):
-    (tmp_path / "scripts" / "a").mkdir(parents=True)
-    (tmp_path / "scripts" / "a" / "x.py").write_text("")
+    root = _scripts(tmp_path, "a/x.py")
     out = tmp_path / "list.txt"
-    rc = nrr.main(["list", "--scripts-json", json.dumps(["a/x.py", "a/gone.py"]),
-                   "--scripts-root", str(tmp_path / "scripts"), "--out", str(out)])
+    skips = tmp_path / "test-results" / "retime_skips.json"
+    rc = nrr.main(["list", "--entries-json", json.dumps(["a/x", "a/gone.py"]),
+                   "--scripts-root", str(root), "--out", str(out),
+                   "--skips-out", str(skips)])
     assert rc == 0
     assert out.read_text() == "a/x.py\n"
-    assert "a/gone.py is not on disk" in capsys.readouterr().out
+    assert "a/gone.py not re-timed (script not on disk)" in capsys.readouterr().out
+    assert json.loads(skips.read_text()) == {
+        "schema": "no_run_retime_skips/1",
+        "skips": [{"entry": "a/gone.py", "why": "script not on disk"}]}
+
+
+def test_list_skips_an_entry_whose_substring_matches_several_scripts(tmp_path):
+    """A pass of viz_jit.py must never vouch for viz_jit_extra.py, which the
+    entry `imaging/viz_jit` also parks but the run would not measure."""
+    root = _scripts(tmp_path, "imaging/viz_jit.py", "imaging/viz_jit_extra.py",
+                    "imaging/other.py")
+    present, skips = nrr.list_entries(["imaging/viz_jit", "imaging/other"], root)
+    assert present == ["imaging/other.py"]
+    assert skips == [{"entry": "imaging/viz_jit", "why": "entry matches 2 scripts"}]
+    # Anchored with `.py`, the same entry names one script and runs.
+    present, skips = nrr.list_entries(["imaging/viz_jit.py"], root)
+    assert present == ["imaging/viz_jit.py"] and skips == []
+
+
+def test_plan_include_carries_the_raw_entries_for_the_list_step():
+    (inc,) = nrr.plan(_rows())["include"]
+    assert "misc/database/scrape/slam_pix_jax" in inc["entries"]
+    assert "cluster/visualization" in inc["entries"]
+    assert len(inc["entries"]) == 6
 
 
 def test_plan_cli_writes_github_outputs(tmp_path, capsys):
@@ -199,6 +231,7 @@ def test_read_measurements_from_the_newest_main_artifact(tmp_path):
     by = {m["path"]: m for m in got}
     assert by[PASS["entry"]] == {
         "path": PASS["entry"], "cap_s": 300.0, "seconds": 212.4, "passed": True,
+        "status": "passed", "exit_code": 0,
         "measured_at": "2026-11-29T03:00:00Z", "env_profile": "profile_smoke.yaml",
         "run_url": "https://github.com/OwnerX/Heart/actions/runs/77"}
     assert by[TIMEOUT["entry"]]["passed"] is False
@@ -273,3 +306,58 @@ def test_join_never_touches_needs_fix_rows():
     rows = [{"entry": "a/b.py", "marker": "NEEDS_FIX", "reason": "raises", "measured": False}]
     (row,) = nrr.join_rows(rows, [_m("scripts/a/b.py")], NOW)
     assert row == rows[0]
+
+
+# --- review fixes: errors vs timeouts, run skips -------------------------------
+
+IMPORT_ERROR = {"entry": "scripts/misc/database/scrape/slam_general_jax.py",
+                "kind": "script", "status": "failed", "seconds": 0.02, "cap_s": 300.0,
+                "exit_code": 2}
+
+
+def test_read_measurements_tells_a_timeout_from_an_error(tmp_path):
+    dl = _downloads(tmp_path, 2, [TIMEOUT, IMPORT_ERROR])
+    listing = {"artifacts": [_art(2, "no-run-retime-RepoT", "main",
+                                  "2026-11-29T03:00:00Z")]}
+    by = {m["path"]: m for m in nrr.read_measurements(listing, dl, "OwnerX/Heart", "RepoT")}
+    timeout, error = by[TIMEOUT["entry"]], by[IMPORT_ERROR["entry"]]
+    assert (timeout["passed"], timeout["status"], timeout["exit_code"]) == (False, "timeout", None)
+    assert (error["passed"], error["status"], error["exit_code"]) == (False, "failed", 2)
+
+
+def test_join_puts_status_and_exit_code_on_the_row():
+    rows = [r for r in _rows() if r["entry"] in ("misc/database/scrape/slam_general_jax",
+                                                  "cluster/visualization")]
+    err = dict(_m(IMPORT_ERROR["entry"], passed=False, seconds=0.02),
+               status="failed", exit_code=2)
+    tmo = dict(_m(TIMEOUT["entry"], passed=False, seconds=300.6),
+               status="timeout", exit_code=None)
+    by = {r["entry"]: r for r in nrr.join_rows(rows, [err, tmo], NOW)}
+    error = by["misc/database/scrape/slam_general_jax"]
+    timeout = by["cluster/visualization"]
+    assert (error["passed"], error["status"], error["exit_code"]) == (False, "failed", 2)
+    assert (timeout["passed"], timeout["status"], timeout["exit_code"]) == (False, "timeout", None)
+
+
+def test_read_skips_from_the_main_artifact(tmp_path):
+    d = tmp_path / "dl" / "2"
+    d.mkdir(parents=True)
+    (d / "retime_skips.json").write_text(json.dumps({
+        "schema": "no_run_retime_skips/1",
+        "skips": [{"entry": "imaging/viz_jit", "why": "entry matches 2 scripts"}]}))
+    listing = {"artifacts": [_art(2, "no-run-retime-RepoT", "main", "2026-11-29T03:00:00Z"),
+                             _art(3, "no-run-retime-RepoT", "feature", "2026-11-29T04:00:00Z")]}
+    assert nrr.read_skips(listing, tmp_path / "dl", "RepoT") == [
+        {"entry": "imaging/viz_jit", "why": "entry matches 2 scripts",
+         "measured_at": "2026-11-29T03:00:00Z"}]
+
+
+def test_join_marks_a_run_skip_and_never_attaches_a_sibling_result():
+    rows = [{"entry": "imaging/viz_jit", "marker": "SLOW",
+             "reason": "times out at the 300s cap", "measured": False}]
+    sibling = _m("scripts/imaging/viz_jit_extra.py")
+    skip = {"entry": "imaging/viz_jit", "why": "entry matches 2 scripts",
+            "measured_at": "2026-11-29T03:00:00Z"}
+    (row,) = nrr.join_rows(rows, [sibling], NOW, [skip])
+    assert row["retime"] == "skipped (entry matches 2 scripts)"
+    assert "passed" not in row and row["measured"] is False

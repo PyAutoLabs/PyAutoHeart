@@ -347,3 +347,56 @@ def test_main_joins_only_the_main_artifact(tmp_path, monkeypatch):
     row = rows["imaging/scrape_jax"]
     assert row["passed"] is True and row["seconds"] == 200.0
     assert row["run_url"] == "https://github.com/OwnerX/Heart/actions/runs/501"
+
+
+# --- review fixes: status on the row, run skips, fetch errors ------------------
+
+def test_sidecar_row_carries_status_and_exit_code():
+    err = dict(_meas("scripts/imaging/scrape_jax.py", passed=False, seconds=0.02),
+               status="failed", exit_code=2)
+    tmo = dict(_meas("scripts/imaging/viz_jit.py", passed=False, seconds=300.4),
+               status="timeout", exit_code=None)
+    _side, rows = _retimed([err, tmo])
+    assert (rows["imaging/scrape_jax"]["status"], rows["imaging/scrape_jax"]["exit_code"]) \
+        == ("failed", 2)
+    assert (rows["imaging/viz_jit"]["status"], rows["imaging/viz_jit"]["exit_code"]) \
+        == ("timeout", None)
+
+
+def _main_retime(tmp_path, monkeypatch, extra, files=None):
+    monkeypatch.setenv("HEART_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("NO_COLOR", "1")
+    out = tmp_path / "RepoT.no_run_census.json"
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(RETIME_SAMPLE))
+    assert nrc.main(["--name", "RepoT", "--group", "workspaces_test", "--ts", "T",
+                     *extra, "--out", str(out)]) == 0
+    return json.loads(out.read_text())
+
+
+def test_main_marks_rows_the_run_itself_skipped(tmp_path, monkeypatch):
+    at = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    listing = tmp_path / "listing.json"
+    listing.write_text(json.dumps({"artifacts": [_artifact(11, "main", at, 501)]}))
+    (tmp_path / "dl" / "11").mkdir(parents=True)
+    (tmp_path / "dl" / "11" / "retime_skips.json").write_text(json.dumps({
+        "schema": "no_run_retime_skips/1",
+        "skips": [{"entry": "imaging/viz_jit", "why": "entry matches 2 scripts"}]}))
+    side = _main_retime(tmp_path, monkeypatch, [
+        "--retime-listing", str(listing), "--retime-downloads", str(tmp_path / "dl")])
+    rows = {r["entry"]: r for r in side["rows"]}
+    assert rows["imaging/viz_jit"]["retime"] == "skipped (entry matches 2 scripts)"
+
+
+def test_main_records_a_retime_fetch_error_on_the_sidecar(tmp_path, monkeypatch):
+    err = tmp_path / "retime_error"
+    err.write_text("retime listing fetch failed: gh: HTTP 502\n")
+    side = _main_retime(tmp_path, monkeypatch, ["--retime-error-file", str(err)])
+    assert side["retime_error"] == "retime listing fetch failed: gh: HTTP 502"
+    roll = nrc.aggregate([side], "T")
+    assert roll["repos"][0]["retime_error"].startswith("retime listing fetch failed")
+
+
+def test_a_clean_sidecar_has_no_retime_error_key():
+    side = nrc.build_sidecar("RepoT", "workspaces_test", RETIME_SAMPLE, "T")
+    assert "retime_error" not in side
+    assert "retime_error" not in nrc.aggregate([side], "T")["repos"][0]

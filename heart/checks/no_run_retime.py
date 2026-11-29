@@ -13,9 +13,12 @@ Three pieces, all pure except the small CLI shell at the bottom:
     Which census rows to re-run. A SLOW row is eligible unless its reason says
     it is RAL-sized — a kill (OOM, SIGKILL, killed, exit 137/143), the release
     cap or mode, a run of 1800 s or more (30 min or more), or an hours-long run.
-    These words mirror PyAutoBrain's ``needs_ral_reason``: one unattended
-    300 s run cannot say anything about such a script, so re-running it would
-    burn CI minutes and publish a timeout that reads like news. The census uses
+    These are PyAutoBrain's ``needs_ral_reason`` words plus one deliberate
+    addition: exit 143 (SIGTERM, a runner shutdown) counts as a kill here,
+    which Brain's rule does not. That is the conservative side — it can only
+    skip more rows, never re-time a RAL-sized one. One unattended 300 s run
+    cannot say anything about such a script, so re-running it would burn CI
+    minutes and publish a timeout that reads like news. The census uses
     the same rule (:func:`skip_reason`) to mark such a row
     ``retime: "skipped (<why>)"``, so it never looks unmeasured by accident.
     An entry that does not name one script (no ``/``, a glob, a notebook, a
@@ -25,7 +28,12 @@ Three pieces, all pure except the small CLI shell at the bottom:
     The resolved script paths of one workspace's eligible rows, relative to its
     ``scripts/`` directory, written as a PyAutoHands ``--list`` file. Run in
     the workflow after the checkout, so a script that no longer exists is
-    dropped with a note rather than recorded as a failed run.
+    dropped with a note rather than recorded as a failed run. An entry whose
+    substring matches more than one script on disk is dropped too: a pass of
+    one script must never vouch for siblings the run did not measure. Both
+    kinds of drop are written to ``retime_skips.json`` (schema
+    ``no_run_retime_skips/1``) beside the dataset, so the census can mark the
+    row ``retime: "skipped (entry matches N scripts)"``.
 
 ``select`` / :func:`read_measurements` / :func:`join_rows`
     The census side. ``select`` reuses ``smoke_timings.select_artifacts``
@@ -42,8 +50,13 @@ Fields a joined row gains (only within :data:`FRESH_DAYS` of the census run)::
                  1800 s release cap a reason may mention
     seconds      the runner's own measurement (the time at the kill, for a
                  timeout)
-    passed       True only for status "passed"; a timeout is passed: false,
-                 never a job failure
+    passed       True only for status "passed"; a timeout or an error is
+                 passed: false, never a job failure
+    status       the runner's status: "passed", "timeout" (killed at the cap)
+                 or "failed" (an error before the cap) — so "still slow" and
+                 "broken" are told apart
+    exit_code    the script's exit code (null for a timeout: the process group
+                 was killed)
     measured_at  when the measurement was uploaded (the artifact's created_at,
                  UTC)
     env_profile  the env profile the runner used (e.g. "profile_smoke.yaml")
@@ -77,12 +90,17 @@ RETIME_CAP_S = 300.0
 FRESH_DAYS = 14
 
 ARTIFACT_PREFIX = "no-run-retime-"
+SKIPS_FILENAME = "retime_skips.json"
+SKIPS_SCHEMA = "no_run_retime_skips/1"
+# The fields a joined measurement puts on a census row.
+JOIN_FIELDS = ("cap_s", "seconds", "passed", "status", "exit_code", "measured_at",
+               "env_profile", "run_url")
 # Group 1 is the workspace, the "leg" select_artifacts keys on.
 ARTIFACT_RE = re.compile(r"^no-run-retime-(.+)$")
 
 SLOW = "SLOW"
 
-# --- the exclusion rule (mirrors PyAutoBrain's needs_ral_reason words) --------
+# --- the exclusion rule (PyAutoBrain's needs_ral_reason words, plus exit 143) ---
 KILL_RX = re.compile(
     r"\bOOM\b|SIGKILL|\bkilled\b|\bexit(?:s|ed)?(?:\s+code)?\s*(?:137|143)\b", re.I)
 RELEASE_RX = re.compile(r"\brelease[\s-]+(?:cap|mode)\b|\bmode\s*=\s*release\b", re.I)
@@ -149,9 +167,11 @@ def row_skip(row: dict[str, Any]) -> str:
 def plan(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """The workflow matrix: one include per workspace with eligible rows.
 
-    ``{"include": [{"workspace", "scripts": [path, ...]}], "skipped": [...]}``;
+    ``{"include": [{"workspace", "scripts": [path, ...], "entries": [...]}],
+    "skipped": [...]}``;
     ``skipped`` lists every SLOW row left out, with its why."""
     by_ws: dict[str, list[str]] = {}
+    entries_ws: dict[str, list[str]] = {}
     skipped: list[dict[str, str]] = []
     for row in rows or []:
         if not isinstance(row, dict) or row.get("marker") != SLOW:
@@ -168,20 +188,40 @@ def plan(rows: list[dict[str, Any]]) -> dict[str, Any]:
         scripts = by_ws.setdefault(repo, [])
         if script not in scripts:
             scripts.append(script)
+        entries_ws.setdefault(repo, []).append(str(row.get("entry")))
     return {
-        "include": [{"workspace": ws, "scripts": sorted(by_ws[ws])}
+        "include": [{"workspace": ws, "scripts": sorted(by_ws[ws]),
+                     "entries": sorted(set(entries_ws[ws]))}
                     for ws in sorted(by_ws)],
         "skipped": skipped,
     }
 
 
-def list_lines(scripts: list[str], scripts_root: Path | str) -> tuple[list[str], list[str]]:
-    """(present, missing): the planned scripts that exist under ``scripts_root``."""
+def list_entries(entries: list[str], scripts_root: Path | str
+                 ) -> tuple[list[str], list[dict[str, str]]]:
+    """(scripts to run, skips) for one workspace's eligible entries.
+
+    A skip is ``{"entry", "why"}``: the resolved script is not on disk, or the
+    entry's substring (``should_skip``'s rule, over ``scripts/<path>``) matches
+    more than one script, so a pass could not say which one it vouches for."""
     root = Path(scripts_root)
-    present, missing = [], []
-    for s in scripts or []:
-        (present if (root / s).is_file() else missing).append(s)
-    return present, missing
+    on_disk = sorted("scripts/" + p.relative_to(root).as_posix()
+                     for p in root.rglob("*.py")) if root.is_dir() else []
+    present: list[str] = []
+    skips: list[dict[str, str]] = []
+    for entry in entries or []:
+        script = resolve_script(entry)
+        if script is None:
+            skips.append({"entry": entry, "why": UNRESOLVABLE})
+            continue
+        n = sum(1 for path in on_disk if _matches(entry, path))
+        if n > 1:
+            skips.append({"entry": entry, "why": f"entry matches {n} scripts"})
+        elif not (root / script).is_file():
+            skips.append({"entry": entry, "why": "script not on disk"})
+        elif script not in present:
+            present.append(script)
+    return present, skips
 
 
 # --- the census side ----------------------------------------------------------
@@ -225,10 +265,37 @@ def read_measurements(listing: Any, downloads: Path | str, repo_slug: str,
                     "cap_s": e["cap_s"] if e["cap_s"] is not None else RETIME_CAP_S,
                     "seconds": e["seconds"],
                     "passed": e["status"] == "passed",
+                    # "timeout" (killed at the cap) vs "failed" (an error
+                    # before it): the row must tell "still slow" from broken.
+                    "status": e["status"] or "unknown",
+                    "exit_code": e["exit_code"],
                     "measured_at": art.get("created_at") or data.get("ts") or "",
                     "env_profile": data.get("env_profile") or "unknown",
                     "run_url": run_url,
                 })
+    return out
+
+
+def read_skips(listing: Any, downloads: Path | str, workspace: str
+               ) -> list[dict[str, str]]:
+    """The ``retime_skips.json`` drops of the newest main artifact, each with
+    the artifact's ``measured_at`` so the 14-day rule applies to them too."""
+    out: list[dict[str, str]] = []
+    for art in select_artifacts(listing, ARTIFACT_RE):
+        if art["python"] != workspace:
+            continue
+        art_dir = Path(downloads) / str(art["id"])
+        for path in sorted(art_dir.rglob(SKIPS_FILENAME)) if art_dir.is_dir() else []:
+            try:
+                data = json.loads(path.read_text())
+            except (OSError, ValueError):
+                continue
+            if not isinstance(data, dict) or data.get("schema") != SKIPS_SCHEMA:
+                continue
+            for item in data.get("skips") or []:
+                if isinstance(item, dict) and item.get("entry") and item.get("why"):
+                    out.append({"entry": str(item["entry"]), "why": str(item["why"]),
+                                "measured_at": str(art.get("created_at") or "")})
     return out
 
 
@@ -241,8 +308,13 @@ def _matches(entry: str, path: str) -> bool:
 
 
 def join_rows(rows: list[dict[str, Any]], measurements: list[dict[str, Any]],
-              now: datetime.datetime | None = None) -> list[dict[str, Any]]:
+              now: datetime.datetime | None = None,
+              skips: list[dict[str, str]] | None = None) -> list[dict[str, Any]]:
     """Attach fresh measurements to SLOW rows; mark the excluded ones.
+
+    ``skips`` are the run's own drops (``read_skips``): such a row is marked
+    ``retime: "skipped (<why>)"`` and gets no measurement, even if a sibling
+    script's result would match its substring.
 
     Returns new row dicts (inputs untouched). A row with an attached retime is
     ``measured: True`` — the data says so, not a regex over the reason."""
@@ -250,13 +322,17 @@ def join_rows(rows: list[dict[str, Any]], measurements: list[dict[str, Any]],
     if now.tzinfo is None:
         now = now.replace(tzinfo=datetime.timezone.utc)
     horizon = now - datetime.timedelta(days=FRESH_DAYS)
-    fresh = [m for m in measurements or []
-             if (ts := _parse_ts(str(m.get("measured_at") or ""))) and ts >= horizon]
+    def _fresh(items):
+        return [m for m in items or []
+                if (ts := _parse_ts(str(m.get("measured_at") or ""))) and ts >= horizon]
+
+    fresh = _fresh(measurements)
+    run_skips = {s["entry"]: s["why"] for s in _fresh(skips)}
     out: list[dict[str, Any]] = []
     for row in rows or []:
         row = dict(row)
         if row.get("marker") == SLOW:
-            why = row_skip(row)
+            why = row_skip(row) or run_skips.get(str(row.get("entry") or ""), "")
             if why:
                 row["retime"] = f"skipped ({why})"
             else:
@@ -270,9 +346,8 @@ def join_rows(rows: list[dict[str, Any]], measurements: list[dict[str, Any]],
                 pick = max(exact or hits, key=lambda m: str(m.get("measured_at")),
                            default=None)
                 if pick is not None:
-                    for key in ("cap_s", "seconds", "passed", "measured_at",
-                                "env_profile", "run_url"):
-                        row[key] = pick[key]
+                    for key in JOIN_FIELDS:
+                        row[key] = pick.get(key)
                     row["measured"] = True
         out.append(row)
     return out
@@ -287,10 +362,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--census", required=True, help="no_run_census.json rollup")
 
     lp = sub.add_parser("list", help="write one workspace's --list file")
-    lp.add_argument("--scripts-json", required=True,
-                    help="JSON list of scripts relative to scripts/")
+    lp.add_argument("--entries-json", required=True,
+                    help="JSON list of the workspace's eligible no_run entries")
     lp.add_argument("--scripts-root", required=True)
     lp.add_argument("--out", required=True)
+    lp.add_argument("--skips-out", default="",
+                    help=f"where to write {SKIPS_FILENAME} (rides the artifact)")
 
     sub.add_parser("select", help="artifact listing (stdin) -> 'id name' lines")
     ns = ap.parse_args(argv)
@@ -310,11 +387,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if ns.cmd == "list":
-        scripts = json.loads(ns.scripts_json)
-        present, missing = list_lines(scripts, ns.scripts_root)
-        for s in missing:
-            print(f"::warning::no-run retime: {s} is not on disk; not re-timed")
+        entries = json.loads(ns.entries_json)
+        present, skips = list_entries(entries, ns.scripts_root)
+        for s in skips:
+            print(f"::warning::no-run retime: {s['entry']} not re-timed ({s['why']})")
         Path(ns.out).write_text("".join(f"{s}\n" for s in present))
+        if ns.skips_out:
+            Path(ns.skips_out).parent.mkdir(parents=True, exist_ok=True)
+            Path(ns.skips_out).write_text(json.dumps(
+                {"schema": SKIPS_SCHEMA, "skips": skips}, indent=2))
         print(f"{len(present)} script(s) to re-time")
         return 0
 

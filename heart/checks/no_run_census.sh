@@ -47,23 +47,35 @@ _retime_repo() {
 # Fetch the newest MAIN `no-run-retime-<name>` artifact into a scratch dir and
 # print the census flags that hand it to Python, or nothing. Selection is
 # `smoke_timings.select_artifacts` (main-only, #382) via `no_run_retime select`.
-# Any failure costs the join, never the census row.
+# A failed listing or zip fetch never costs the census row, but it is written
+# to `$scratch/retime_error` and handed over as `--retime-error-file`, so the
+# sidecar says "fetch failed" instead of looking "not re-timed yet".
 _retime_flags() {
-  local name="$1" scratch="$2" slug listing id artifact_name
+  local name="$1" scratch="$2" slug listing id artifact_name errfile
   slug="$(_retime_repo)"
   [[ -z "$slug" ]] && return 0
   listing="$scratch/listing.json"
-  gh api "repos/$slug/actions/artifacts?name=no-run-retime-$name&per_page=30" \
-    >"$listing" 2>/dev/null || return 0
+  errfile="$scratch/retime_error"
+  if ! gh api "repos/$slug/actions/artifacts?name=no-run-retime-$name&per_page=30" \
+      >"$listing" 2>"$scratch/gh.err"; then
+    printf 'retime listing fetch failed: %s\n' "$(tr '\n' ' ' <"$scratch/gh.err" | cut -c1-160)" >"$errfile"
+    printf -- '--retime-error-file %s' "$errfile"
+    return 0
+  fi
   while read -r id artifact_name; do
     [[ -z "$id" ]] && continue
-    if gh api "repos/$slug/actions/artifacts/$id/zip" >"$scratch/$id.zip" 2>/dev/null; then
-      unzip -o -q "$scratch/$id.zip" -d "$scratch/$id" 2>/dev/null || true
+    if gh api "repos/$slug/actions/artifacts/$id/zip" >"$scratch/$id.zip" 2>"$scratch/gh.err" \
+       && unzip -o -q "$scratch/$id.zip" -d "$scratch/$id" 2>>"$scratch/gh.err"; then
+      :
+    else
+      printf 'download of %s failed: %s\n' "$artifact_name" "$(tr '\n' ' ' <"$scratch/gh.err" | cut -c1-160)" >>"$errfile"
     fi
     rm -f "$scratch/$id.zip"
   done < <(PYTHONPATH="$HEART_HOME" python3 -m heart.checks.no_run_retime select <"$listing")
   printf -- '--retime-listing %s --retime-downloads %s --retime-repo %s' \
     "$listing" "$scratch" "$slug"
+  [[ -s "$errfile" ]] && printf -- ' --retime-error-file %s' "$errfile"
+  return 0
 }
 
 census_one_repo() {

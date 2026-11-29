@@ -754,3 +754,42 @@ def test_no_run_retime_uploads_its_artifact_always():
     assert upload["with"]["name"] == "no-run-retime-${{ matrix.workspace }}"
     from heart.checks.no_run_retime import ARTIFACT_PREFIX
     assert upload["with"]["name"].startswith(ARTIFACT_PREFIX)
+
+
+
+def _retime_index(name_part):
+    return _index(_job_steps("no-run-retime.yml", "retime"), name_part)
+
+
+def test_no_run_retime_discards_committed_results_like_workspace_validation():
+    steps = _job_steps("no-run-retime.yml", "retime")
+    i = _retime_index(DISCARD_STEP)
+    assert _retime_index("Checkout ${{ matrix.workspace }}") < i < _retime_index("Write the script list")
+    body = _job_steps("workspace-validation.yml", "run_scripts")
+    assert steps[i]["run"] == body[_index(body, DISCARD_STEP)]["run"]
+
+
+def test_no_run_retime_checks_imports_before_the_run_with_the_same_pythonpath():
+    steps = _job_steps("no-run-retime.yml", "retime")
+    i = _retime_index("Check the environment imports")
+    run_i = _retime_index("Re-time")
+    assert _retime_index("Install third-party deps") < i < run_i
+    check, run = steps[i]["run"], steps[run_i]["run"]
+    assert "import autofit, autolens" in check
+    assert "set +e" not in check                       # a break fails the job
+    pythonpath = [ln for ln in run.splitlines() if "export PYTHONPATH" in ln]
+    assert pythonpath and pythonpath[0] in check
+    assert "cd workspace" in check
+
+
+def test_no_run_retime_fails_when_the_runner_wrote_no_dataset():
+    run = _job_steps("no-run-retime.yml", "retime")[_retime_index("Re-time")]["run"]
+    guard = run[run.index("if [ ! -f test-results/smoke_timings.json ]"):]
+    assert "exit 1" in guard.split("fi", 1)[0]
+
+
+def test_no_run_retime_list_step_writes_the_skips_into_the_artifact():
+    step = _job_steps("no-run-retime.yml", "retime")[_retime_index("Write the script list")]
+    assert step["env"]["ENTRIES"] == "${{ toJSON(matrix.entries) }}"
+    assert "--entries-json" in step["run"]
+    assert "--skips-out workspace/test-results/retime_skips.json" in step["run"]

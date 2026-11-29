@@ -99,6 +99,41 @@ jobs:
         with:
           repository: ${{ github.repository_owner }}/${{ matrix.workspace }}
           path: workspace
+      - name: Discard result files the workspace checkout carries
+        # A workspace repo must never ship its own test-results/ — but one did:
+        # autolens_workspace_test#311 committed a local smoke run's
+        # `*__script.json` / `.md` / `smoke_timings.json` (three stale failures,
+        # `/home/<user>` paths). The shard uploaded the whole directory, the
+        # analyze stage merged those failures into the report, and two nightly
+        # releases (2026-09-09, 2026-09-10) stopped at Stage 3 while every
+        # script that actually ran passed. The runner below writes its own
+        # reports into test-results/; anything already there arrived from git
+        # and is not evidence about this run, so it goes — loudly, one
+        # ::warning:: per file, so a leaking repo is visible in the run log
+        # rather than silently laundered. cache_state.json is kept: it is this
+        # run's sidecar (written by the cache steps), not a result. The shell
+        # is self-contained (no `${{ }}`) so tests/test_workflow_wiring.py can
+        # execute it verbatim against a planted stale file.
+        shell: bash
+        run: |
+          set -u
+          ws="${WORKSPACE_DIR:-workspace}"
+          [ -d "$ws" ] || { echo "no $ws checkout — nothing to discard"; exit 0; }
+          found=0
+          while IFS= read -r f; do
+            found=1
+            echo "::warning title=Stale result file in the workspace checkout::$f was committed to the workspace repo and is not a result of this run — discarded"
+            rm -f "$f"
+          done < <(
+            { [ -d "$ws/test-results" ] && find "$ws/test-results" -type f \
+                \( -name '*__script.json' -o -name '*__script.md' \
+                   -o -name 'smoke_timings.json' -o -name 'report.json' \) \
+                ! -name 'cache_state.json'; } ;
+            find "$ws" -path "$ws/.git" -prune -o -path "$ws/test-results" -prune \
+                -o -type f -name 'smoke_timings.json' -print
+          )
+          [ "$found" -eq 0 ] && echo "no stale result files under $ws"
+          exit 0
       - name: Checkout libraries (main; source-shadowed via PYTHONPATH)
         env:
           OWNER: ${{ github.repository_owner }}
@@ -123,13 +158,31 @@ jobs:
           pip install "jax>=0.12.0,<0.13" "jaxlib>=0.12.0,<0.13"
           python -c "import jax, jaxlib; assert jax.__version__.startswith('0.12.') and jaxlib.__version__.startswith('0.12.'), (jax.__version__, jaxlib.__version__); print('jax', jax.__version__, 'jaxlib', jaxlib.__version__)"
       - name: Write the script list
+        # Entries matching several scripts on disk, or none, are dropped and
+        # written to retime_skips.json, which rides the artifact so the census
+        # marks those rows `retime: skipped (<why>)`.
         env:
-          SCRIPTS: ${{ toJSON(matrix.scripts) }}
+          ENTRIES: ${{ toJSON(matrix.entries) }}
         run: |
           PYTHONPATH="$PWD/PyAutoHeart" python -m heart.checks.no_run_retime list \
-            --scripts-json "$SCRIPTS" --scripts-root workspace/scripts \
-            --out "$RUNNER_TEMP/retime_list.txt"
+            --entries-json "$ENTRIES" --scripts-root workspace/scripts \
+            --out "$RUNNER_TEMP/retime_list.txt" \
+            --skips-out workspace/test-results/retime_skips.json
           cat "$RUNNER_TEMP/retime_list.txt"
+      - name: Check the environment imports (a break fails the job)
+        # Same PYTHONPATH and env as the run below. Without this, a broken
+        # install makes every script exit at import in a fraction of a second,
+        # and the census would record "still slow" for what is an environment
+        # failure.
+        env:
+          JAX_ENABLE_X64: "True"
+          MPLCONFIGDIR: /tmp/matplotlib
+        run: |
+          mkdir -p /tmp/matplotlib
+          LIBS="$(pwd)/libs"
+          export PYTHONPATH="$LIBS/PyAutoNerves:$LIBS/PyAutoArray:$LIBS/PyAutoFit:$LIBS/PyAutoGalaxy:$LIBS/PyAutoLens:$(pwd)/PyAutoHands/autohands:${PYTHONPATH:-}"
+          cd workspace
+          python3 -c "import autofit, autolens; print('autofit and autolens import')"
       - name: Re-time under the 300 s smoke cap (smoke profile)
         env:
           BUILD_SCRIPT_TIMEOUT: "300"
@@ -151,6 +204,12 @@ jobs:
           echo "run_python.py exited $? (recorded, not a job failure)"
           mkdir -p test-results/env_profile
           cp config/build/profile_smoke.yaml test-results/env_profile/ 2>/dev/null || true
+          # No dataset at all means the runner itself broke: that IS a job
+          # failure, never an empty "nothing re-timed".
+          if [ ! -f test-results/smoke_timings.json ]; then
+            echo "::error::run_python.py wrote no test-results/smoke_timings.json"
+            exit 1
+          fi
           exit 0
       - name: Upload no-run-retime-${{ matrix.workspace }}
         if: always()
