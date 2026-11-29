@@ -55,7 +55,7 @@ def _smoke_rollup(run_id=7, seconds=12.5):
         "ts": TS,
         "repos": [
             {"repo": "RepoA", "python": "3.12", "run_id": run_id,
-             "run_url": RUN_URL, "head_branch": "feat/x", "head_sha": "abc123",
+             "run_url": RUN_URL, "head_branch": "main", "head_sha": "abc123",
              "env_profile": "smoke", "at": "2026-09-04T10:00:00Z",
              "entries": 3, "timed": 2, "total_s": seconds + 4.0, "error": "",
              "slowest": []},
@@ -182,7 +182,7 @@ def test_scripts_lines_are_one_per_repo_python_and_run(tmp_path):
     (line,) = lines["RepoA"]
     assert line["date"] == TODAY
     assert line["python"] == "3.12" and line["run_id"] == 7
-    assert line["run_url"] == RUN_URL and line["head_branch"] == "feat/x"
+    assert line["run_url"] == RUN_URL and line["head_branch"] == "main"
     assert line["head_sha"] == "abc123" and line["env_profile"] == "smoke"
     assert line["at"] == "2026-09-04T10:00:00Z"
     # Entries sorted by path, each the positional [seconds, status, cap_s].
@@ -366,7 +366,7 @@ def _unit_rollup(run_id=7, seconds=1.5, import_s=3.6, python="3.12"):
         "ts": TS,
         "repos": [
             {"repo": "RepoA", "python": python, "run_id": run_id,
-             "run_url": RUN_URL, "head_branch": "feat/x", "head_sha": "abc123",
+             "run_url": RUN_URL, "head_branch": "main", "head_sha": "abc123",
              "at": "2026-09-04T10:00:00Z", "tests": 1500, "wall_s": 412.0,
              "import_s": import_s, "package": PACKAGE, "error": "",
              "suite": {"tests": 1500, "failures": 0, "errors": 0, "skipped": 3,
@@ -386,7 +386,7 @@ def test_unit_lines_are_one_per_repo_python_and_run():
     (line,) = lines["RepoA"]
     assert line["date"] == TODAY and line["python"] == "3.12"
     assert line["run_id"] == 7 and line["run_url"] == RUN_URL
-    assert line["head_branch"] == "feat/x" and line["head_sha"] == "abc123"
+    assert line["head_branch"] == "main" and line["head_sha"] == "abc123"
     assert line["at"] == "2026-09-04T10:00:00Z"
     assert line["package"] == PACKAGE and line["import_s"] == 3.6
     assert line["suite"] == {"tests": 1500, "failures": 0, "errors": 0,
@@ -466,6 +466,60 @@ def test_previous_unit_rows_selects_distinct_prior_run_by_time(tmp_path):
     assert rows[("RepoA", "3.12", NODEID)]["run_id"] == 8
     assert timings.previous_unit_rows(tmp_path / "unit", since="2026-09-06",
                                       current_runs=current) == {}
+
+
+def test_previous_script_rows_are_main_only(tmp_path):
+    """#381: a later non-main line (a PR leg) and a line with no head_branch
+    never become main's baseline; the earlier main line does."""
+    path = timings.scripts_file("RepoA", tmp_path)
+    lines = []
+    for run_id, seconds, branch in ((7, 12.5, "main"), (8, 99.0, "feature/x"),
+                                    (9, 77.0, None)):
+        (line,) = timings.scripts_lines_from_rollup(
+            _smoke_rollup(run_id=run_id, seconds=seconds), TODAY)["RepoA"]
+        if branch is None:
+            line.pop("head_branch")
+        else:
+            line["head_branch"] = branch
+        lines.append(line)
+    timings.append_scripts(path, lines)
+    prev = timings.previous_script_rows(tmp_path / "scripts")
+    row = prev[("RepoA", "3.12", "imaging/x.py")]
+    assert row["run_id"] == 7 and row["seconds"] == 12.5
+
+
+def _branch_unit_lines(tmp_path):
+    path = timings.unit_file("RepoA", tmp_path)
+    for run_id, at, seconds, branch in (
+            (7, "2026-09-04T10:00:00Z", 1.5, "main"),
+            (8, "2026-09-04T11:00:00Z", 9.0, "feature/x"),
+            (10, "2026-09-04T12:00:00Z", 8.0, None)):
+        (line,) = timings.unit_lines_from_rollup(
+            _unit_rollup(run_id=run_id, seconds=seconds), TODAY)["RepoA"]
+        line["at"] = at
+        if branch is None:
+            line.pop("head_branch")
+        else:
+            line["head_branch"] = branch
+        timings.append_unit(path, [line])
+    return tmp_path / "unit"
+
+
+def test_previous_unit_rows_are_main_only_on_the_legacy_path(tmp_path):
+    unit = _branch_unit_lines(tmp_path)
+    row = timings.previous_unit_rows(unit)[("RepoA", "3.12", NODEID)]
+    assert row["run_id"] == 7 and row["seconds"] == 1.5
+
+
+def test_previous_unit_rows_are_main_only_on_the_windowed_path(tmp_path):
+    unit = _branch_unit_lines(tmp_path)
+    current = {("RepoA", "3.12"): {"run_id": 11, "at": "2026-09-04T13:00:00Z"}}
+    row = timings.previous_unit_rows(unit, current_runs=current)[
+        ("RepoA", "3.12", NODEID)]
+    assert row["run_id"] == 7 and row["seconds"] == 1.5
+    rolled = timings.previous_unit_rows(unit, current_runs=current, window=7)[
+        ("RepoA", "3.12", NODEID)]
+    assert rolled["seconds"] == 1.5 and rolled["samples"] == 1
 
 
 def test_previous_unit_rows_legacy_identity_and_missing_current(tmp_path):
@@ -661,7 +715,7 @@ def test_gates_history_drops_the_lines_before_the_boundary(tmp_path):
 
 def _scripts_line(date, run_id, seconds):
     return {"date": date, "at": "", "python": "3.12", "run_id": run_id,
-            "run_url": RUN_URL, "head_branch": "", "head_sha": "",
+            "run_url": RUN_URL, "head_branch": "main", "head_sha": "",
             "env_profile": "smoke",
             "entries": {"imaging/x.py": [seconds, "passed", 600.0]}}
 
@@ -703,7 +757,7 @@ def test_an_undated_line_is_older_than_any_boundary(tmp_path):
 
 def _unit_line(date, run_id, seconds, import_s):
     return {"date": date, "at": "", "python": "3.12", "run_id": run_id,
-            "run_url": RUN_URL, "head_branch": "", "head_sha": "",
+            "run_url": RUN_URL, "head_branch": "main", "head_sha": "",
             "package": PACKAGE, "import_s": import_s,
             "suite": {"tests": 2, "failures": 0, "errors": 0, "skipped": 0,
                       "wall_s": 40.0},

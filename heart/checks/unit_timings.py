@@ -33,8 +33,13 @@ Deliberate choices, each one a recorded lesson:
 
 * **One selector, two callers.** ``smoke_timings.select_artifacts`` takes the
   name pattern as an argument and this module passes ``ARTIFACT_RE``. The rule
-  (newest, non-expired, one per named leg) is the same rule; a second copy of it
-  here would be a second thing to keep true.
+  (newest, non-expired, one per named leg, ``main`` runs only) is the same
+  rule; a second copy of it here would be a second thing to keep true.
+* **Main-only, with no fallback.** Only ``main``-branch artifacts are selected:
+  these rows are main's baseline and M3a's over-budget rows feed Brain's
+  maintenance findings (M3b), so a PR, feature or release leg must never stand
+  in. A leg the listing shows only on other branches gives no row and a
+  ``notes`` line (``no main run in the artifact window``) in the sidecar.
 * **The committed record is the ONLY baseline.** ``smoke_timings`` falls back to
   the previously published ``board.json``; this check does not, because the
   board never carried unit rows and never will carry them before the record
@@ -84,7 +89,7 @@ Per-repo sidecar schema (``<name>.unit_timings.json``)::
       "legs": [
         {"python": "3.12", "artifact_id": 42, "run_id": 7,
          "run_url": "https://github.com/OwnerX/RepoA/actions/runs/7",
-         "head_branch": "feat/x", "head_sha": "abc...",
+         "head_branch": "main", "head_sha": "abc...",
          "at": "2026-09-01T10:00:00Z",   # the artifact's created_at
          "error": "",
          "cache": {"jax": "hit", "datasets": "miss", "numba": "hit",
@@ -94,7 +99,8 @@ Per-repo sidecar schema (``<name>.unit_timings.json``)::
          "slowest": [{"nodeid": "tests/foo/test_bar.py::test_x",
                       "seconds": 12.5}],
          "import": {"package": "pkg_a", "seconds": 3.6, "returncode": 0}}
-      ]
+      ],
+      "notes": ["unit-timings-3.11: no main run in the artifact window"]
     }
 
 Global rollup schema (``unit_timings.json``)::
@@ -136,6 +142,7 @@ from typing import Any
 from heart.checks.import_time import classify as _classify_ratio
 from heart.checks.smoke_timings import cache_view, read_cache_state
 from heart.checks.smoke_timings import classify_drift as classify_test_drift
+from heart.checks.smoke_timings import branch_notes as _branch_notes
 from heart.checks.smoke_timings import select_artifacts as _select_artifacts
 # `heart.timings` imports nothing from `heart`, so this direction is the one
 # with no cycle: the record owns the rule for combining the two cache states
@@ -233,12 +240,20 @@ def _as_int(value: Any) -> int | None:
 
 
 def select_artifacts(listing: Any) -> list[dict[str, Any]]:
-    """The newest non-expired ``unit-timings-<py>`` artifact per python leg.
+    """The newest non-expired ``unit-timings-<py>`` artifact per python leg,
+    among ``main`` runs only.
 
     A thin binding of ``smoke_timings.select_artifacts`` to this check's own
-    name pattern — same rule, one implementation.
+    name pattern — same rule, one implementation, and the same main-only
+    default: a PR or feature-branch leg is not main's timing, and M3a's
+    over-budget rows feed Brain's maintenance findings (M3b).
     """
     return _select_artifacts(listing, ARTIFACT_RE)
+
+
+def branch_notes(listing: Any) -> list[str]:
+    """The sidecar ``notes`` for legs the listing shows only off ``main``."""
+    return _branch_notes(listing, ARTIFACT_RE)
 
 
 def junit_nodeid(classname: Any, name: Any) -> str:
@@ -442,6 +457,7 @@ def build_sidecar(
     legs: list[dict[str, Any]],
     ts: str,
     error: str = "",
+    notes: list[str] | None = None,
     top_n: int = int(DEFAULT_UNIT_TIMINGS_THRESHOLDS["top_n"]),
 ) -> dict[str, Any]:
     """Construct one repo's unit_timings sidecar.
@@ -460,11 +476,15 @@ def build_sidecar(
     whole would multiply every artifact downstream — the sidecar, the rollup and
     the committed record — for rows nothing renders. ``suite`` keeps the
     coverage behind them visible.
+    
+    ``notes`` are the legs the listing shows only on non-``main`` branches
+    (``branch_notes``): such a leg gives no row (timings are main-only, with no
+    fallback), and the note keeps it visible rather than silently absent.
     """
     if error:
         return {
             "name": name, "group": group, "owner": owner, "error": error,
-            "ts": ts, "legs": [],
+            "ts": ts, "legs": [], "notes": [],
         }
 
     out_legs: list[dict[str, Any]] = []
@@ -522,6 +542,7 @@ def build_sidecar(
     return {
         "name": name, "group": group, "owner": owner, "error": "",
         "ts": ts, "legs": out_legs,
+        "notes": [str(note) for note in (notes or []) if note],
     }
 
 
@@ -1124,14 +1145,16 @@ def main(argv: list[str] | None = None) -> int:
 
     error = ns.fetch_error
     legs: list[dict[str, Any]] = []
+    notes: list[str] = []
     if not error:
         listing, listing_error = _read_listing(ns.listing)
         error = listing_error
         if not error:
             legs = read_downloads(select_artifacts(listing), ns.downloads or None)
+            notes = branch_notes(listing)
 
     sidecar = build_sidecar(ns.name, ns.group, ns.owner, legs, ts, error=error,
-                            top_n=int(thresholds.get("top_n", 25) or 25))
+                            notes=notes, top_n=int(thresholds.get("top_n", 25) or 25))
     _write(Path(ns.out), sidecar)
     print(repo_summary_line(sidecar))
     return 0

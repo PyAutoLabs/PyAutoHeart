@@ -32,10 +32,10 @@ LISTING = {
     "artifacts": [
         {"id": 1, "name": "unit-timings-3.12", "expired": False,
          "created_at": "2026-09-01T10:00:00Z",
-         "workflow_run": {"id": 7, "head_branch": "feat/x", "head_sha": "abc123"}},
+         "workflow_run": {"id": 7, "head_branch": "main", "head_sha": "abc123"}},
         {"id": 2, "name": "unit-timings-3.13", "expired": False,
          "created_at": "2026-09-01T10:00:00Z",
-         "workflow_run": {"id": 7, "head_branch": "feat/x", "head_sha": "abc123"}},
+         "workflow_run": {"id": 7, "head_branch": "main", "head_sha": "abc123"}},
     ]
 }
 
