@@ -590,7 +590,7 @@ def aggregate(
     ``prev_board`` — the previously published board — is read ONLY for the
     budget hysteresis state; the drift baselines stay record-only. Each
     ``repos[]`` leg says ``budget_complete``: ``False`` when its
-    ``top_n``-th slowest test is itself at or above the leave line, so the
+    ``top_n``-th slowest test (run-speed-normalised) is at or above the leave line, so the
     top-N cut may hide more over-budget tests.
     """
     from heart import budgets as _budgets
@@ -761,10 +761,12 @@ def aggregate(
                 "error": leg_error,
                 # False when the top-N cut may hide over-budget tests: the
                 # N-th slowest kept test is itself at/above the leave line.
+                # Judged on the run-speed-normalised seconds, the figure the
+                # budget itself is judged on.
                 "budget_complete": not (
                     unit_leave is not None and len(slowest) >= top_n
                     and min((_as_float(r.get("seconds")) or 0.0) for r in slowest)
-                    >= unit_leave),
+                    / run_speed_factor >= unit_leave),
                 # Carried whole so `heart.timings` can build the committed
                 # record from the rollup alone, without re-reading a sidecar.
                 "cache": leg_cache,
@@ -790,6 +792,9 @@ def aggregate(
         "errors": errors,
         "thresholds": thr,
         "budgets": bud,
+        # The previous board's over_budget items, whole: the dashboard carries
+        # them for a kind whose producer rollup is missing today.
+        "budget_prev_over": _budgets.prev_over_items(prev_board),
         # Previously over-budget tests/imports with no row today (out of the
         # top-N, or a leg that is gone): the bounded carry.
         "budget_carried": (

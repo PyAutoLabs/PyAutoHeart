@@ -222,7 +222,11 @@ def test_board_lists_every_over_budget_row_worst_first_and_exemptions_apart():
     # Nightly Release is never listed, and is listed exempt with its reason.
     assert "gate:PyAutoBrain/Nightly Release" not in ids
     assert {"id": "gate:PyAutoBrain/Nightly Release",
-            "reason": "release execution is human-only"} in perf["budget_exempt"]
+            "reason": "release execution is human-only",
+            "matched": True} in perf["budget_exempt"]
+    assert {"id": "gate:PyAutoHands/PyAuto Release",
+            "reason": "release execution is human-only",
+            "matched": False} in perf["budget_exempt"]
     nightly = [g for g in perf["gates"] if g["workflow"] == "Nightly Release"][0]
     assert nightly["id"] == "gate:PyAutoBrain/Nightly Release"
     assert nightly["budget"]["state"] == "exempt"
@@ -237,7 +241,8 @@ def test_an_exempt_row_is_absent_from_over_budget_and_present_in_budget_exempt()
     _, payload = _board(_rollups(TODAY, {}, 100.0, 90.0, 1.0, bud=bud))
     perf = payload["performance"]
     assert perf["over_budget"] == []
-    assert {"id": "script:RepoW:x.py:3.12", "reason": "tutorial by design"} in perf["budget_exempt"]
+    assert {"id": "script:RepoW:x.py:3.12", "reason": "tutorial by design",
+            "matched": True} in perf["budget_exempt"]
 
 
 def test_complete_is_false_when_the_top_n_cut_may_hide_over_budget_tests():
@@ -378,3 +383,75 @@ def test_a_present_row_below_the_leave_line_leaves_at_once_after_being_carried()
                         f"{TODAY}T12:00:00+00:00", prev_board=prev)
     _, payload = _board({"unit_timings": roll})
     assert payload["performance"]["over_budget"] == []
+
+
+# --- review fixes: loud exemptions, missing producers, normalised cut ---------
+@pytest.mark.parametrize("bad", ["PyAutoHeart", "Workspace Smoke", "tests/a.py::test_x",
+                                 "units:R:t:3.12", "R:t:3.12"])
+def test_an_exemption_id_that_is_not_a_row_id_fails_loudly(tmp_path, bad):
+    cfg = tmp_path / "repos.yaml"
+    cfg.write_text(f"budgets:\n  exempt:\n    - {{id: '{bad}', reason: why}}\n")
+    with pytest.raises(budgets.BudgetConfigError):
+        budgets.load_budgets(cfg)
+
+
+def test_a_bare_repo_workflow_exemption_means_that_gate(tmp_path):
+    cfg = tmp_path / "repos.yaml"
+    cfg.write_text("budgets:\n  exempt:\n    - {id: 'PyAutoHeart/Workspace Smoke', "
+                   "reason: full sweep}\n")
+    bud = budgets.load_budgets(cfg)
+    assert bud["exempt"] == [{"id": "gate:PyAutoHeart/Workspace Smoke", "reason": "full sweep"}]
+    rec = budgets.assess("gate:PyAutoHeart/Workspace Smoke", "gate", 1680.0, None, bud, TODAY)
+    assert rec["state"] == "exempt"
+
+
+def test_an_exemption_matching_no_row_today_is_published_unmatched():
+    bud = _bud(exempt=[{"id": "unit:RepoL:t::gone:3.12", "reason": "removed test"}])
+    board, payload = _board(_rollups(TODAY, {}, 100.0, 3.0, 1.0, bud=bud))
+    assert {"id": "unit:RepoL:t::gone:3.12", "reason": "removed test",
+            "matched": False} in payload["performance"]["budget_exempt"]
+    assert "matches no row today" in dashboard._render_html(board)
+
+
+def test_over_budget_rows_of_a_missing_producer_are_carried_then_dropped():
+    """unit_timings failed today: its rollup is absent, so every previous unit
+    and import item is carried (bounded), not dropped at once."""
+    day1 = _rollups(TODAY, {}, 100.0, 3.0, 9.0, import_s=3.0)
+    _, board = _board(day1)
+    assert {o["kind"] for o in board["performance"]["over_budget"]} == {"unit", "import"}
+    for k in (1, 2, 3):
+        ts = f"2026-11-{28 + k:02d}T12:00:00+00:00"
+        ci = ct.aggregate([_gate_side("RepoA", "Smoke Tests", 100.0)], board,
+                          ts[:10], ts)
+        _, board = _board({"ci_timing": ci})               # no unit_timings rollup
+        items = board["performance"]["over_budget"]
+        assert sorted(o["id"] for o in items) == [
+            "import:RepoL:pkg:3.12", "unit:RepoL:t::slow:3.12"]
+        assert all(o["carried"] and o["absent_reads"] == k and o["since"] == TODAY
+                   for o in items)
+    ci = ct.aggregate([_gate_side("RepoA", "Smoke Tests", 100.0)], board,
+                      "2026-12-02", "2026-12-02T12:00:00+00:00")
+    _, board = _board({"ci_timing": ci})
+    assert board["performance"]["over_budget"] == []
+
+
+def test_complete_uses_the_run_speed_normalised_seconds():
+    nodes = [f"t::{i}" for i in range(25)]
+    prev = {("RepoL", "3.12", n): {"seconds": 2.0, "run_id": 6, "samples": 3,
+                                   "window_s": [2.0, 2.0, 2.0]} for n in nodes}
+    # Raw 4.5 s on a runner twice as slow: normalised 2.25 s, under the 4.0 leave line.
+    roll = ut.aggregate([_unit_side("RepoL", [(n, 4.5) for n in nodes])],
+                        f"{TODAY}T12:00:00+00:00",
+                        {**ut.DEFAULT_UNIT_TIMINGS_THRESHOLDS, "top_n": 25},
+                        record_prev_rows=prev)
+    assert roll["repos"][0]["budget_complete"] is True
+
+
+def test_the_incomplete_leg_text_names_the_configured_top_n():
+    many = [(f"t::{i}", 4.5) for i in range(10)]
+    roll = ut.aggregate([_unit_side("RepoL", many)], f"{TODAY}T12:00:00+00:00",
+                        {**ut.DEFAULT_UNIT_TIMINGS_THRESHOLDS, "top_n": 10})
+    board, payload = _board({"unit_timings": roll})
+    assert payload["performance"]["budget"]["top_n"] == 10
+    html = dashboard._render_html(board)
+    assert "top-10 cut may hide" in html and "top-25" not in html

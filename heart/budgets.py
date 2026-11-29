@@ -74,6 +74,25 @@ DEFAULT_BUDGETS: dict[str, Any] = {
 
 _NUMERIC_KEYS = ("unit_test_s", "script_s", "gate_s", "import_s", "leave_factor")
 _EXEMPT_KEYS = {"id", "reason", "since"}
+ID_PREFIXES = ("unit:", "import:", "script:", "gate:")
+
+
+def normalise_exempt_id(raw: Any) -> str:
+    """An exemption id in its canonical row-id form, or raise.
+
+    It must start with ``unit:``, ``import:``, ``script:`` or ``gate:``. As a
+    convenience a bare ``<repo>/<workflow>`` (no ``:``) means that gate. Any
+    other shape matches no row and would exempt nothing silently, so it is a
+    config error.
+    """
+    text = str(raw or "").strip()
+    if text.startswith(ID_PREFIXES):
+        return text
+    if "/" in text and ":" not in text:
+        return f"gate:{text}"
+    raise BudgetConfigError(
+        f"budgets.exempt id {text!r} is not a row id: it must start with "
+        "unit:, import:, script: or gate: (or be a bare <repo>/<workflow> gate)")
 
 
 class BudgetConfigError(ValueError):
@@ -143,7 +162,8 @@ def validate(block: Any) -> dict[str, Any]:
             if not str(item.get("reason") or "").strip():
                 raise BudgetConfigError(
                     f"budgets.exempt[{i}] ({item.get('id')}) has no reason")
-            checked.append({"id": str(item["id"]), "reason": str(item["reason"]),
+            checked.append({"id": normalise_exempt_id(item["id"]),
+                            "reason": str(item["reason"]),
                             **({"since": str(item["since"])} if item.get("since") else {})})
         out["exempt"] = checked
     return out
@@ -187,9 +207,16 @@ def exemptions(budgets: dict[str, Any]) -> dict[str, str]:
     return out
 
 
-def exempt_list(budgets: dict[str, Any]) -> list[dict[str, str]]:
-    """The board's ``performance.budget_exempt``: ``[{id, reason}]``."""
-    return [{"id": k, "reason": v} for k, v in exemptions(budgets).items()]
+def exempt_list(budgets: dict[str, Any],
+                seen_ids: set[str] | None = None) -> list[dict[str, Any]]:
+    """The board's ``performance.budget_exempt``: ``[{id, reason, matched}]``.
+
+    ``matched`` says whether any row in today's read has that id, so an
+    exemption that matches nothing (a stale or mistyped id) is visible.
+    """
+    seen = seen_ids or set()
+    return [{"id": k, "reason": v, "matched": k in seen}
+            for k, v in exemptions(budgets).items()]
 
 
 # --- previous state ----------------------------------------------------------
@@ -245,12 +272,26 @@ def carry_absent(
     ``budgets["absent_reads"]`` consecutive reads; after that it leaves. An
     exempt id, or a kind with no budget, is never carried.
     """
+    return carry_items(prev_over_items(prev_board), kind, present_ids, budgets)
+
+
+def carry_items(
+    items: list[dict[str, Any]], kind: str, present_ids: set[str],
+    budgets: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """``carry_absent`` over an explicit list of previous ``over_budget`` items.
+
+    Also used by the dashboard when a kind's whole producer rollup is missing
+    today (``present_ids`` empty): every previous item of that kind is carried.
+    """
     if _as_float(budgets.get(KIND_KEYS.get(kind, ""))) is None:
         return []
     limit = int(budgets.get("absent_reads") or 0)
     exempt = exemptions(budgets)
     out = []
-    for item in prev_over_items(prev_board):
+    for item in items:
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
         rid = str(item["id"])
         if item.get("kind") != kind or rid in present_ids or rid in exempt:
             continue

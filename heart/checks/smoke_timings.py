@@ -890,6 +890,9 @@ def aggregate(
         "errors": errors,
         "thresholds": thr,
         "budgets": bud,
+        # The previous board's over_budget items, whole: the dashboard carries
+        # them for a kind whose producer rollup is missing today.
+        "budget_prev_over": _budgets.prev_over_items(prev_board),
         # Previously over-budget scripts with no timed row today (an untimed
         # entry or a vanished leg): the bounded carry.
         "budget_carried": _budgets.carry_absent(

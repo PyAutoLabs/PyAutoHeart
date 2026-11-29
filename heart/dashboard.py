@@ -1673,18 +1673,34 @@ def _budget_block(ct: dict, st: dict, ut: dict) -> dict:
             if isinstance(item, dict) and item.get("id") and item["id"] not in seen:
                 seen.add(item["id"])
                 over.append(dict(item))
+    # A producer whose rollup is missing today (its check failed): carry the
+    # previous board's over_budget items of its kinds, with the same bounded
+    # absent_reads count, rather than dropping them all at once.
+    prev_items = next((r.get("budget_prev_over") for r in (ct, st, ut)
+                       if isinstance(r.get("budget_prev_over"), list)), [])
+    missing = ([] if ct else ["gate"]) + ([] if st else ["script"]) + (
+        [] if ut else ["unit", "import"])
+    for kind in missing:
+        for item in _budgets.carry_items(prev_items, kind, set(), bud):
+            if item["id"] not in seen:
+                seen.add(item["id"])
+                over.append(item)
     over.sort(key=lambda o: (-((o["measured_s"] or 0.0) / (o["budget_s"] or 1.0)), o["id"]))
     complete = {
         f"{r.get('repo')}/{r.get('python')}": bool(r.get("budget_complete"))
         for r in (ut.get("repos") or [])
         if isinstance(r, dict) and "budget_complete" in r
     }
+    row_ids = {str(row.get("id")) for _, row, *_ in candidates if row.get("id")}
+    top_n = (ut.get("thresholds") or {}).get("top_n") if isinstance(
+        ut.get("thresholds"), dict) else None
     return {
         "over_budget": over,
-        "budget_exempt": _budgets.exempt_list(bud),
+        "budget_exempt": _budgets.exempt_list(bud, row_ids),
         "budget": {
             **{k: bud.get(k) for k in ("unit_test_s", "script_s", "gate_s",
-                                       "import_s", "leave_factor")},
+                                       "import_s", "leave_factor", "absent_reads")},
+            "top_n": top_n,
             "complete": complete,
         },
     }
@@ -1725,7 +1741,8 @@ def _html_over_budget(performance: dict | None) -> str:
     body = f'<ul class="det">{"".join(items)}</ul>' if items else ""
     if incomplete:
         body += ("<p>" + _html.escape(
-            "top-25 cut may hide more over-budget tests on: " + ", ".join(incomplete))
+            f"top-{budget.get('top_n') or 'N'} cut may hide more over-budget tests on: "
+            + ", ".join(incomplete))
             + "</p>")
     limits = ", ".join(f"{k} {budget[k]}" for k in ("unit_test_s", "script_s", "gate_s",
                                                     "import_s", "leave_factor")
@@ -1734,7 +1751,8 @@ def _html_over_budget(performance: dict | None) -> str:
         body += f"<p>{_html.escape('budgets: ' + limits + ' (advisory; never a readiness input)')}</p>"
     if exempt:
         body += ("<p>Exempt</p><ul class=\"det\">" + "".join(
-            f"<li>{_html.escape(str(e.get('id')))}: {_html.escape(str(e.get('reason')))}</li>"
+            f"<li>{_html.escape(str(e.get('id')))}: {_html.escape(str(e.get('reason')))}"
+            f"{'' if e.get('matched', True) else ' (matches no row today)'}</li>"
             for e in exempt) + "</ul>")
     cls = _STATE_HTML[WARN if over else OK]
     return (f'<div class="check-row {cls}"><details class="check" id="check-over_budget">'

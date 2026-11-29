@@ -431,8 +431,13 @@ budgets:
     - PyAutoBrain/Nightly Release      # PyAutoBrain nightly-release.yml
     - PyAutoHands/PyAuto Release       # PyAutoHands release.yml
     - PyAutoHeart/Release Integrate    # PyAutoHeart release-integrate.yml
-  # Every entry needs a reason; a missing reason or an unknown key fails the
-  # check loudly. - {id: <stable row id>, reason: <why>, since: <YYYY-MM-DD>}
+  # Every entry needs a reason; a missing reason, an unknown key, or an id that
+  # is not a row id fails the check loudly. An id starts with unit:, import:,
+  # script: or gate: (unit:<repo>:<nodeid>:<py>, import:<repo>:<pkg>:<py>,
+  # script:<repo>:<entry>:<py>, gate:<repo>/<workflow>); a bare
+  # <repo>/<workflow> is shorthand for that gate. The board lists each
+  # exemption with matched: true|false (false = no row has that id today).
+  # - {id: <row id>, reason: <why>, since: <YYYY-MM-DD>}
   exempt: []
 
 # Read-only cloud evidence producer (identity from the body map).
