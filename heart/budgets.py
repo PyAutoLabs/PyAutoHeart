@@ -16,6 +16,11 @@ timing row an absolute budget on top of that drift state:
   only below ``leave_factor`` × budget. In between it keeps the state the
   previously published board gave it (``prev_states_of``), so a row that
   jitters around its budget does not flip in and out of the set every day.
+* **bounded carry for unmeasured rows** — a row that was ``over_budget`` and
+  has no measurement in today's read (absent from the top-N, or a missing
+  figure) stays ``over_budget`` with ``carried: true`` for up to
+  ``absent_reads`` consecutive reads (``carry_absent`` for rows with no row at
+  all), then leaves. No carry forever.
 * **exemptions with reasons** — the release-execution workflows are never
   flagged (release execution is human-only), and any other row can be exempted
   by id, but only with a ``reason``: an exemption nobody can explain is a
@@ -58,6 +63,7 @@ DEFAULT_BUDGETS: dict[str, Any] = {
     "gate_s": 480.0,
     "import_s": 2.5,
     "leave_factor": 0.8,
+    "absent_reads": 3,
     "release_execution": [
         "PyAutoBrain/Nightly Release",
         "PyAutoHands/PyAuto Release",
@@ -104,6 +110,12 @@ def validate(block: Any) -> dict[str, Any]:
     for key in _NUMERIC_KEYS:
         if key in block:
             out[key] = _number(key, block[key])
+    if "absent_reads" in block:
+        n = block["absent_reads"]
+        if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+            raise BudgetConfigError(
+                f"budgets.absent_reads must be a non-negative integer, got {n!r}")
+        out["absent_reads"] = n
     leave = out["leave_factor"]
     if leave is None or not 0 < leave <= 1:
         raise BudgetConfigError(f"budgets.leave_factor must be in (0, 1], got {leave!r}")
@@ -208,7 +220,45 @@ def prev_states_of(prev_board: Any) -> dict[str, dict[str, Any]]:
             out[str(row["id"])] = dict(row["budget"])
     for item in perf.get("over_budget") or []:
         if isinstance(item, dict) and item.get("id"):
-            out[str(item["id"])] = {"state": OVER, "since": item.get("since")}
+            out[str(item["id"])] = {
+                "state": OVER, "since": item.get("since"),
+                "absent_reads": item.get("absent_reads") or 0,
+                "last_measured_at": item.get("last_measured_at"),
+            }
+    return out
+
+
+def prev_over_items(prev_board: Any) -> list[dict[str, Any]]:
+    """The previous board's ``performance.over_budget`` items, whole."""
+    perf = prev_board.get("performance") if isinstance(prev_board, dict) else None
+    items = perf.get("over_budget") if isinstance(perf, dict) else None
+    return [dict(i) for i in (items or []) if isinstance(i, dict) and i.get("id")]
+
+
+def carry_absent(
+    prev_board: Any, kind: str, present_ids: set[str], budgets: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Over-budget items of ``kind`` that have NO row in today's read.
+
+    Each previous ``over_budget`` item of this kind whose id is absent today is
+    carried with ``carried: true`` and ``absent_reads`` incremented, for at most
+    ``budgets["absent_reads"]`` consecutive reads; after that it leaves. An
+    exempt id, or a kind with no budget, is never carried.
+    """
+    if _as_float(budgets.get(KIND_KEYS.get(kind, ""))) is None:
+        return []
+    limit = int(budgets.get("absent_reads") or 0)
+    exempt = exemptions(budgets)
+    out = []
+    for item in prev_over_items(prev_board):
+        rid = str(item["id"])
+        if item.get("kind") != kind or rid in present_ids or rid in exempt:
+            continue
+        k = int(item.get("absent_reads") or 0) + 1
+        if k > limit:
+            continue
+        out.append({**item, "carried": True, "absent_reads": k,
+                    "last_measured_at": item.get("last_measured_at")})
     return out
 
 
@@ -234,6 +284,7 @@ def assess(
     prev: Any,
     budgets: dict[str, Any],
     today: str = "",
+    measured_at: str = "",
 ) -> dict[str, Any] | None:
     """The budget record of one row, or ``None`` when its kind has no budget.
 
@@ -243,11 +294,15 @@ def assess(
     * ``exempt`` — the id is a release-execution workflow or on the exempt list;
     * ``over_budget`` — ``measured_s > budget``;
     * in the band ``leave × budget <= measured_s <= budget`` the previous state
-      holds (``within`` when there is none), and so does a row with no
-      measurement today — a missing number is not a recovery;
+      holds (``within`` when there is none);
+    * no measurement today: a previously ``over_budget`` row stays over with
+      ``carried: true`` for up to ``absent_reads`` consecutive reads, then
+      leaves; any other row is ``within``;
     * ``within`` otherwise.
 
     ``since`` is carried forward while the state is unchanged, else ``today``.
+    ``last_measured_at`` is ``measured_at`` (or ``today``) when measured, else
+    the previous record's.
     """
     budget = _as_float(budgets.get(KIND_KEYS.get(kind, "")))
     if budget is None:
@@ -262,7 +317,17 @@ def assess(
 
     prev = prev if isinstance(prev, dict) else {}
     prev_state = prev.get("state") if prev.get("state") in (OVER, WITHIN) else None
-    if measured is None or leave <= measured <= budget:
+    if measured is None:
+        k = int(prev.get("absent_reads") or 0) + 1
+        if prev_state == OVER and k <= int(budgets.get("absent_reads") or 0):
+            return {"state": OVER, **record, "since": prev.get("since") or today or None,
+                    "carried": True, "absent_reads": k,
+                    "last_measured_at": prev.get("last_measured_at")}
+        return {"state": WITHIN, **record,
+                "since": prev.get("since") if prev_state == WITHIN and prev.get("since") else (today or None),
+                "last_measured_at": prev.get("last_measured_at")}
+    record["last_measured_at"] = measured_at or today or None
+    if leave <= measured <= budget:
         state = prev_state or WITHIN
     elif measured > budget:
         state = OVER

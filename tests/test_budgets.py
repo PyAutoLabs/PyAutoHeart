@@ -105,16 +105,46 @@ def test_no_previous_row_in_the_band_starts_within():
     assert _state(55.0, {"state": "garbage"}) == "within"
 
 
-def test_no_measurement_keeps_the_previous_state():
-    assert _state(None, {"state": "over_budget", "since": "2026-11-20"}) == "over_budget"
+def test_no_measurement_carries_over_budget_for_at_most_absent_reads():
+    prev = {"state": "over_budget", "since": "2026-11-20",
+            "last_measured_at": "2026-11-20"}
+    for k in (1, 2, 3):                                   # absent_reads: 3
+        rec = budgets.assess("script:R:x.py:3.12", "script", None, prev, _bud(), TODAY)
+        assert rec["state"] == "over_budget" and rec["carried"] is True
+        assert rec["absent_reads"] == k and rec["since"] == "2026-11-20"
+        assert rec["last_measured_at"] == "2026-11-20"
+        prev = rec
+    rec = budgets.assess("script:R:x.py:3.12", "script", None, prev, _bud(), TODAY)
+    assert rec["state"] == "within" and "carried" not in rec   # dropped after N
     assert _state(None) == "within"
+    assert _state(None, {"state": "within"}) == "within"
+    # A measured read resets the count.
+    rec = budgets.assess("script:R:x.py:3.12", "script", 70.0,
+                         {"state": "over_budget", "absent_reads": 2}, _bud(), TODAY)
+    assert "carried" not in rec and "absent_reads" not in rec
+
+
+def test_present_and_below_leave_leaves_at_once_even_after_absent_reads():
+    prev = {"state": "over_budget", "carried": True, "absent_reads": 2}
+    assert _state(10.0, prev) == "within"
+
+
+def test_absent_reads_must_be_a_non_negative_integer(tmp_path):
+    cfg = tmp_path / "repos.yaml"
+    for bad in ("-1", "1.5", "many"):
+        cfg.write_text(f"budgets:\n  absent_reads: {bad}\n")
+        with pytest.raises(budgets.BudgetConfigError):
+            budgets.load_budgets(cfg)
+    cfg.write_text("budgets:\n  absent_reads: 0\n")
+    assert budgets.load_budgets(cfg)["absent_reads"] == 0
 
 
 def test_since_is_carried_forward_while_the_state_is_unchanged():
     rec = budgets.assess("script:R:x.py:3.12", "script", 70.0,
                          {"state": "over_budget", "since": "2026-11-20"}, _bud(), TODAY)
     assert rec == {"state": "over_budget", "budget_s": 60.0, "leave_s": 48.0,
-                   "measured_s": 70.0, "since": "2026-11-20"}
+                   "measured_s": 70.0, "last_measured_at": TODAY,
+                   "since": "2026-11-20"}
     rec = budgets.assess("script:R:x.py:3.12", "script", 70.0,
                          {"state": "within", "since": "2026-11-20"}, _bud(), TODAY)
     assert rec["since"] == TODAY
@@ -187,7 +217,8 @@ def test_board_lists_every_over_budget_row_worst_first_and_exemptions_apart():
     assert first == {"id": "unit:RepoL:t::slow:3.12", "kind": "unit", "repo": "RepoL",
                      "name": "t::slow", "python": "3.12", "measured_s": 12.0,
                      "budget_s": 5.0, "since": TODAY,
-                     "run_url": "https://ci.invalid/RepoL/7"}
+                     "run_url": "https://ci.invalid/RepoL/7", "carried": False,
+                     "absent_reads": 0, "last_measured_at": "2026-11-28T10:00:00Z"}
     # Nightly Release is never listed, and is listed exempt with its reason.
     assert "gate:PyAutoBrain/Nightly Release" not in ids
     assert {"id": "gate:PyAutoBrain/Nightly Release",
@@ -299,3 +330,51 @@ def test_release_execution_names_are_real_release_scope_workflows():
     names = [entry.split("/", 1)[1] for entry in budgets.load_budgets()["release_execution"]]
     assert names and set(names) <= scope
     assert not {"Workspace Smoke", "Workspace Validation"} & set(names)
+
+
+def test_a_row_absent_from_todays_read_is_carried_for_n_reads_then_dropped():
+    """A test that falls out of the top-N has no row at all: the board still
+    lists it, flagged carried, for absent_reads consecutive reads."""
+    def read(day, prev, tests):
+        _, payload = _board({"unit_timings": ut.aggregate(
+            [_unit_side("RepoL", tests)], f"{day}T12:00:00+00:00", prev_board=prev)})
+        return payload
+
+    board = read("2026-11-25", {}, [("t::slow", 9.0), ("t::fast", 0.5)])
+    (item,) = board["performance"]["over_budget"]
+    assert item["carried"] is False and item["absent_reads"] == 0
+    assert item["last_measured_at"] == "2026-11-28T10:00:00Z"
+    for k, day in enumerate(("2026-11-26", "2026-11-27", "2026-11-28"), start=1):
+        board = read(day, board, [("t::fast", 0.5)])
+        (item,) = board["performance"]["over_budget"]
+        assert item["id"] == "unit:RepoL:t::slow:3.12"
+        assert item["carried"] is True and item["absent_reads"] == k
+        assert item["since"] == "2026-11-25" and item["measured_s"] == 9.0
+        assert item["last_measured_at"] == "2026-11-28T10:00:00Z"
+    board = read("2026-11-29", board, [("t::fast", 0.5)])
+    assert board["performance"]["over_budget"] == []          # dropped after N
+
+
+def test_a_carried_row_is_marked_not_measured_today_on_the_panel():
+    prev = {"performance": {"over_budget": [{
+        "id": "script:RepoW:x.py:3.12", "kind": "script", "repo": "RepoW",
+        "name": "x.py", "python": "3.12", "measured_s": 90.0, "budget_s": 60.0,
+        "since": "2026-11-20", "run_url": "", "carried": False, "absent_reads": 0,
+        "last_measured_at": "2026-11-20T10:00:00Z"}]}}
+    roll = smt.aggregate([_smoke_side("RepoW", [("quick.py", 3.0)])], prev,
+                         f"{TODAY}T12:00:00+00:00")
+    board, payload = _board({"smoke_timings": roll})
+    (item,) = payload["performance"]["over_budget"]
+    assert item["carried"] is True and item["absent_reads"] == 1
+    assert "(not measured today)" in dashboard._render_html(board)
+
+
+def test_a_present_row_below_the_leave_line_leaves_at_once_after_being_carried():
+    prev = {"performance": {"over_budget": [{
+        "id": "unit:RepoL:t::slow:3.12", "kind": "unit", "repo": "RepoL",
+        "name": "t::slow", "python": "3.12", "measured_s": 9.0, "budget_s": 5.0,
+        "since": "2026-11-20", "carried": True, "absent_reads": 2}]}}
+    roll = ut.aggregate([_unit_side("RepoL", [("t::slow", 1.0)])],
+                        f"{TODAY}T12:00:00+00:00", prev_board=prev)
+    _, payload = _board({"unit_timings": roll})
+    assert payload["performance"]["over_budget"] == []

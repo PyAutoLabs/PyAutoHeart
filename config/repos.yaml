@@ -422,6 +422,8 @@ budgets:
   gate_s: 480             # proposed — pick at /prm (300 / 480 / 600)
   import_s: 2.5           # proposed — pick at /prm (2.0 / 2.5 / 3.0)
   leave_factor: 0.8       # leave over_budget only below 0.8 x budget
+  absent_reads: 3         # an over_budget row with no measurement today stays
+                          # over (carried: true) for at most 3 reads, then leaves
   # Release EXECUTION workflows (<repo>/<workflow display name>): never
   # flagged, always listed exempt with "release execution is human-only".
   # Checks such as Workspace Smoke / Workspace Validation are budgeted.

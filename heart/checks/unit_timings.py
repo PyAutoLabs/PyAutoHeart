@@ -706,7 +706,8 @@ def aggregate(
                         else test_prompt(repo, nodeid, prev_s, seconds, prev_run_url, run_url)
                         if state == "warn" else None),
                     "budget": _budgets.assess(rid, "unit", measured,
-                                              prev_budget.get(rid), bud, today),
+                                              prev_budget.get(rid), bud, today,
+                                              measured_at=at),
                 })
 
             imported = leg.get("import") if isinstance(leg.get("import"), dict) else None
@@ -741,7 +742,8 @@ def aggregate(
                                              import_s, run_url)
                                if state in ("yellow", "red") else None),
                     "budget": _budgets.assess(rid, "import", measured,
-                                              prev_budget.get(rid), bud, today),
+                                              prev_budget.get(rid), bud, today,
+                                              measured_at=at),
                 })
 
             repos.append({
@@ -788,6 +790,11 @@ def aggregate(
         "errors": errors,
         "thresholds": thr,
         "budgets": bud,
+        # Previously over-budget tests/imports with no row today (out of the
+        # top-N, or a leg that is gone): the bounded carry.
+        "budget_carried": (
+            _budgets.carry_absent(prev_board, "unit", {r["id"] for r in tests}, bud)
+            + _budgets.carry_absent(prev_board, "import", {r["id"] for r in imports}, bud)),
     }
 
 

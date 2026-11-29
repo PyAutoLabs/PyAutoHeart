@@ -1663,7 +1663,16 @@ def _budget_block(ct: dict, st: dict, ut: dict) -> dict:
             "name": name, "python": python or None,
             "measured_s": b.get("measured_s"), "budget_s": b.get("budget_s"),
             "since": b.get("since"), "run_url": url,
+            "carried": bool(b.get("carried")),
+            "absent_reads": int(b.get("absent_reads") or 0),
+            "last_measured_at": b.get("last_measured_at"),
         })
+    seen = {o["id"] for o in over}
+    for r in (ct, st, ut):
+        for item in r.get("budget_carried") or []:
+            if isinstance(item, dict) and item.get("id") and item["id"] not in seen:
+                seen.add(item["id"])
+                over.append(dict(item))
     over.sort(key=lambda o: (-((o["measured_s"] or 0.0) / (o["budget_s"] or 1.0)), o["id"]))
     complete = {
         f"{r.get('repo')}/{r.get('python')}": bool(r.get("budget_complete"))
@@ -1703,6 +1712,8 @@ def _html_over_budget(performance: dict | None) -> str:
         where = " ".join(x for x in (o.get("repo"), o.get("name"),
                                      f"py{o['python']}" if o.get("python") else "") if x)
         since = f" since {o['since']}" if o.get("since") else ""
+        if o.get("carried"):
+            since += " (not measured today)"
         text = (f"{where}: {_dur(o.get('measured_s'))} over the "
                 f"{_dur(o.get('budget_s'))} budget{since}")
         link = (f' <a class="out" href="{_html.escape(str(o["run_url"]), quote=True)}">run ↗</a>'

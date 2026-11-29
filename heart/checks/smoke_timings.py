@@ -852,7 +852,8 @@ def aggregate(
                                            prev_run_url, run_url)
                                if state == "warn" else None),
                     "budget": _budgets.assess(rid, "script", seconds,
-                                              prev_budget.get(rid), bud, today),
+                                              prev_budget.get(rid), bud, today,
+                                              measured_at=at),
                 })
 
             counts = leg.get("counts") if isinstance(leg.get("counts"), dict) else {}
@@ -889,6 +890,10 @@ def aggregate(
         "errors": errors,
         "thresholds": thr,
         "budgets": bud,
+        # Previously over-budget scripts with no timed row today (an untimed
+        # entry or a vanished leg): the bounded carry.
+        "budget_carried": _budgets.carry_absent(
+            prev_board, "script", {r["id"] for r in rows}, bud),
     }
 
 

@@ -839,7 +839,8 @@ def test_aggregate_gates_carry_a_stable_id_and_a_budget_record():
     slow, quick = roll["gates"]
     assert slow["id"] == "gate:RepoA/Gate One"
     assert slow["budget"] == {"state": "over_budget", "budget_s": 480.0, "leave_s": 384.0,
-                              "measured_s": 900.0, "since": "2026-11-28"}
+                              "measured_s": 900.0, "last_measured_at": "2026-11-28",
+                              "since": "2026-11-28"}
     assert quick["budget"]["state"] == "within"
     assert slow["state"] == "ok"  # the drift state is untouched
     assert roll["budgets"] == bud

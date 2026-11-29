@@ -678,6 +678,9 @@ def aggregate(
         "errors": errors,
         "thresholds": thr,
         "budgets": bud,
+        # Previously over-budget gates with no row today (bounded carry).
+        "budget_carried": _budgets.carry_absent(
+            prev_board, "gate", {g["id"] for g in gates}, bud),
     }
 
 
