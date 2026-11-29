@@ -506,6 +506,16 @@ def test_main_writes_sidecar_then_aggregates(tmp_path, monkeypatch, capsys):
     assert "scripts timed across 1 repos" in capsys.readouterr().out
 
 
+def test_sidecar_notes_reach_the_rollup_keyed_by_repo():
+    """#381: the smoke aggregate carries each sidecar's notes, keyed by repo."""
+    note = "smoke-timings-3.11: no main run in the artifact window"
+    noted = smt.build_sidecar(REPO, "workspaces", OWNER, [], "T", notes=[note])
+    quiet = smt.build_sidecar("RepoB", "workspaces", OWNER, [], "T")
+    roll = smt.aggregate([noted, quiet], {}, "T",
+                         smt.DEFAULT_SMOKE_TIMINGS_THRESHOLDS)
+    assert roll["notes"] == {REPO: [note]}
+
+
 def test_main_records_a_fetch_error(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("HEART_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("NO_COLOR", "1")

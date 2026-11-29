@@ -125,6 +125,7 @@ Global rollup schema (``smoke_timings.json``)::
                  run_id, run_url, prev_s, prev_run_id, cache_jax,
                  prev_cache_jax, ratio, delta_s, state, prompt}],
      "slowed": [...], "events": [...], "errors": [{repo, error}],
+     "notes": {repo: ["smoke-timings-3.11: no main run in the artifact window"]},
      "thresholds": {...}}
 
 ``rows`` is the block the NEXT render reads back as its previous observation
@@ -825,6 +826,7 @@ def aggregate(
     rows: list[dict[str, Any]] = []
     events: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
+    notes: dict[str, list[str]] = {}
 
     def _name_of(side: Any) -> str:
         return str(side.get("name") or "") if isinstance(side, dict) else ""
@@ -833,6 +835,11 @@ def aggregate(
         if not isinstance(side, dict):
             continue
         repo = str(side.get("name") or "")
+        side_notes = [str(n) for n in (side.get("notes") or [])
+                      if n] if isinstance(side.get("notes"), list) else []
+        if side_notes:
+            # e.g. "no main run in the artifact window": visible in Heart state.
+            notes[repo] = side_notes
         if side.get("error"):
             errors.append({"repo": repo, "error": str(side["error"])})
             continue
@@ -947,6 +954,9 @@ def aggregate(
         "slowed": [r for r in rows if r.get("state") == "warn"],
         "events": events,
         "errors": errors,
+        # Per-repo sidecar notes (a leg with no main run in the artifact
+        # window), keyed by repo; only repos that have any.
+        "notes": notes,
         "thresholds": thr,
         "budgets": bud,
         # The previous board's over_budget items, whole: the dashboard carries

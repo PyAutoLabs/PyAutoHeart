@@ -181,6 +181,14 @@ Keyed on the day, that writes seven copies of one measurement — the
 to be re-derived — and a flat week reads as a week of measurements. Keyed on
 the run, a quiet week records nothing, which is the truth.
 
+**Timing rows, baselines and history are `main` only.** The checks select only
+`main`-branch artifacts, so new lines are `main` runs, and every reader skips a
+line whose `head_branch` is not `main` (or that has none). Older PR, feature and
+release lines stay in the files, because the record is append-only. A leg with
+no `main` run in the artifact window gives no row and a sidecar note. It never
+falls back to another branch. The reason: M3a's over-budget rows feed Brain's
+maintenance findings (M3b), so they must describe `main`.
+
 ## `epochs.jsonl` — where the world changed
 
 One JSON object per line, one **boundary** per line, sorted by date:

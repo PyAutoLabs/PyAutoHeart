@@ -556,6 +556,24 @@ def test_import_history_is_oldest_first_window_capped_and_skips_nulls(tmp_path):
     assert timings.import_history(tmp_path / "nope", 7) == {}
 
 
+def test_import_history_is_main_only(tmp_path):
+    """#381: the import budget median draws on main runs only; a later
+    non-main line and a line with no head_branch are not in the window."""
+    path = timings.unit_file("RepoA", tmp_path)
+    for run_id, import_s, branch in ((1, 1.0, "main"), (2, 2.0, "main"),
+                                     (3, 9.0, "release/2026.11.28.1"),
+                                     (4, 8.0, None)):
+        (line,) = timings.unit_lines_from_rollup(
+            _unit_rollup(run_id=run_id, import_s=import_s), TODAY)["RepoA"]
+        if branch is None:
+            line.pop("head_branch")
+        else:
+            line["head_branch"] = branch
+        timings.append_unit(path, [line])
+    assert timings.import_history(tmp_path / "unit", 7)[
+        ("RepoA", PACKAGE, "3.12")] == [1.0, 2.0]
+
+
 def test_the_census_counts_the_unit_slice_too(tmp_path):
     assert timings.census(tmp_path)["unit_observations"] == 0
     for repo in ("RepoA", "RepoB"):

@@ -41,8 +41,8 @@ Deliberate choices, each one a recorded lesson:
   written by an unattended job: bad input degrades to an honest empty/partial
   record and exit 0. An unparseable line is skipped and *counted*, so the
   census can say the record has a hole rather than pretending it does not.
-* **Baselines are main-only.** ``previous_script_rows`` and
-  ``previous_unit_rows`` skip every line whose ``head_branch`` is not ``main``
+* **Baselines are main-only.** ``previous_script_rows``,
+  ``previous_unit_rows`` and ``import_history`` skip every line whose ``head_branch`` is not ``main``
   (a line without the field included), the test ``unit_history`` already
   used. Older PR, feature and release legs stay in the file — append-only —
   but M3a's over-budget rows feed Brain's maintenance findings (M3b), so a
@@ -910,6 +910,11 @@ def import_history(
     ``since`` is the current epoch's date, applied BEFORE the window is taken:
     a window that reached back across a boundary would take the median of two
     different worlds, which is a number nothing ever measured either.
+
+    Main-only: a line whose ``head_branch`` is not ``main`` (or that has none)
+    is skipped before the window is taken, the test ``unit_history`` applies —
+    this median feeds the import budget, and M3a's over-budget rows feed
+    Brain's maintenance findings (M3b).
     """
     out: dict[tuple[str, str, str], list[float]] = {}
     root = Path(unit_dir)
@@ -922,6 +927,9 @@ def import_history(
         for record in records:
             package = str(record.get("package") or "")
             if not package or not _within_epoch(record, since):
+                continue
+            if record.get("head_branch") != "main":
+                # Main-only, the test `unit_history` uses (see docstring).
                 continue
             seconds = _as_float(record.get("import_s"))
             if seconds is None:

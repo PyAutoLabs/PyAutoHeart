@@ -453,6 +453,16 @@ def test_the_repo_row_carries_what_the_record_is_built_from(tmp_path):
     assert leg["slowest"] == [{"nodeid": NODEID, "seconds": 1.5}]
 
 
+def test_sidecar_notes_reach_the_rollup_keyed_by_repo():
+    """#381: a 'no main run in the artifact window' note is visible in Heart
+    state (the rollup), keyed by repo; repos with no notes are absent."""
+    note = "unit-timings-3.11: no main run in the artifact window"
+    noted = ut.build_sidecar(REPO, "libraries", OWNER, [], "T", notes=[note])
+    quiet = ut.build_sidecar("RepoB", "libraries", OWNER, [], "T")
+    roll = ut.aggregate([noted, quiet], "T", THRESHOLDS)
+    assert roll["notes"] == {REPO: [note]}
+
+
 def test_errors_carry_both_repo_and_leg_level_failures(tmp_path):
     dead = ut.build_sidecar("RepoB", "libraries", OWNER, [], "T",
                             error="gh api exited 1")

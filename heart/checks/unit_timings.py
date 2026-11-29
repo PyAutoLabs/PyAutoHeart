@@ -114,7 +114,8 @@ Global rollup schema (``unit_timings.json``)::
      "imports": [{repo, package, python, seconds, run_id, run_url, baseline_s,
                   samples, ratio, state, prompt}],
      "slowed_tests": [...], "slowed_imports": [...],
-     "errors": [{repo, error}], "thresholds": {...}}
+     "errors": [{repo, error}], "thresholds": {...},
+     "notes": {repo: ["unit-timings-3.11: no main run in the artifact window"]}}
 
 ``repos[]`` carries ``suite``, ``slowest`` and ``cache`` whole so
 ``heart.timings`` can build the committed record from the rollup alone, without
@@ -631,6 +632,7 @@ def aggregate(
     tests: list[dict[str, Any]] = []
     imports: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
+    notes: dict[str, list[str]] = {}
 
     def _name_of(side: Any) -> str:
         return str(side.get("name") or "") if isinstance(side, dict) else ""
@@ -639,6 +641,11 @@ def aggregate(
         if not isinstance(side, dict):
             continue
         repo = str(side.get("name") or "")
+        side_notes = [str(n) for n in (side.get("notes") or [])
+                      if n] if isinstance(side.get("notes"), list) else []
+        if side_notes:
+            # e.g. "no main run in the artifact window": visible in Heart state.
+            notes[repo] = side_notes
         if side.get("error"):
             errors.append({"repo": repo, "error": str(side["error"])})
             continue
@@ -811,6 +818,9 @@ def aggregate(
         "slowed_imports": [r for r in imports
                            if r.get("state") in ("yellow", "red")],
         "errors": errors,
+        # Per-repo sidecar notes (a leg with no main run in the artifact
+        # window), keyed by repo; only repos that have any.
+        "notes": notes,
         "thresholds": thr,
         "budgets": bud,
         # The previous board's over_budget items, whole: the dashboard carries
