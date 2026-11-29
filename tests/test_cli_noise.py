@@ -1,0 +1,117 @@
+"""tests/test_cli_noise.py — the CLI-noise normaliser and key (M7a, #385).
+
+The key is what the board counts by, so it must survive a stack bump: the same
+warning naming two different versions, addresses or paths is ONE key.
+"""
+
+from __future__ import annotations
+
+import ast
+import sys
+from pathlib import Path
+
+import pytest
+
+from heart import cli_noise
+from heart.cli_noise import module_of, noise_key, normalise, origin
+
+HEART = Path(__file__).resolve().parent.parent / "heart"
+
+JAX_0430 = ("jax.tree_map is deprecated: use jax.tree.map (jax v0.4.25 or "
+            "newer) instead. Removed in JAX 0.4.30.")
+JAX_051 = ("jax.tree_map is deprecated: use jax.tree.map (jax v0.4.26 or "
+           "newer) instead. Removed in JAX 0.5.1.")
+
+
+def test_the_same_jax_warning_across_two_versions_is_one_key():
+    a = noise_key("LibRepo", "DeprecationWarning", "jax._src.deprecations",
+                  JAX_0430)
+    b = noise_key("LibRepo", "DeprecationWarning", "jax._src.deprecations",
+                  JAX_051)
+    assert a == b
+    assert a == ("noise:LibRepo:DeprecationWarning:jax._src.deprecations:"
+                 "jax.tree_map is deprecated: use jax.tree.map (jax <v> or "
+                 "newer) instead. Removed in JAX <v>.")
+
+
+def test_addresses_and_paths_do_not_split_keys():
+    one = "<Grid object at 0x7f3a2b1c90d0> read /home/runner/work/a/b/config/general.yaml"
+    two = "<Grid object at 0x55d1e0aa> read /tmp/pytest-of-x/pytest-3/config/general.yaml"
+    assert normalise(one) == normalise(two) == "<Grid object at <addr>> read general.yaml"
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("first line\nsecond line", "first line"),
+    ("took 3.5s over 12 steps", "took <n>s over <n> steps"),
+    ("numpy 1.26.4rc1 and v2.0", "numpy <v> and <v>"),
+    # Identifiers carrying digits are not numbers; prose slashes are not paths.
+    ("float32 vs x64 and/or 1/2", "float32 vs x64 and/or <n>/<n>"),
+    ("got '%s' here" % ("x" * 41), "got <str> here"),
+    ("got 'short value' here", "got 'short value' here"),
+    ("  lots   of\tspace  ", "lots of space"),
+    (None, ""),
+])
+def test_normalise_goldens(raw, want):
+    assert normalise(raw) == want
+
+
+def test_long_messages_are_cut_at_a_word():
+    text = normalise(" ".join(["abcdefghi"] * 30))
+    assert len(text) <= cli_noise.MAX_MSG
+    assert text.endswith("abcdefghi") and "  " not in text
+
+
+@pytest.mark.parametrize("filename, roots, want", [
+    ("/opt/venv/lib/python3.12/site-packages/jax/_src/deprecations.py", (),
+     "jax._src.deprecations"),
+    ("/usr/lib/python3/dist-packages/numpy/__init__.py", (), "numpy"),
+    ("/usr/lib/python3.12/warnings.py", (), "warnings"),
+    ("/w/Repo/Repo/autoconf/conf.py", ("/w/Repo/Repo",), "autoconf.conf"),
+    ("/w/Repo/Repo/test_autoconf/test_conf.py", ("/w/Repo/Repo",),
+     "test_autoconf.test_conf"),
+    # No root given: everything before the first PyAuto package goes.
+    ("/w/Repo/Repo/autofit/non_linear/search.py", (),
+     "autofit.non_linear.search"),
+    # The longest root wins.
+    ("/w/a/b/pkg/mod.py", ("/w/a", "/w/a/b"), "pkg.mod"),
+    # A one-segment root would swallow everything; it is ignored.
+    ("/tmp/pkg/mod.py", ("/tmp",), "<script>"),
+    ("/home/u/ws/scripts/my-script.py", (), "<script>"),
+    ("", (), "<script>"),
+])
+def test_module_of(filename, roots, want):
+    assert module_of(filename, roots) == want
+
+
+@pytest.mark.parametrize("module, want", [
+    ("autoconf.conf", "first_party"),
+    ("autolens.lens.tracer", "first_party"),
+    ("test_autofit.test_x", "first_party"),
+    ("<script>", "first_party"),
+    ("jax._src.deprecations", "third_party"),
+    ("autograd.numpy", "third_party"),
+    ("numpy", "third_party"),
+])
+def test_origin(module, want):
+    assert origin(module) == want
+
+
+def test_the_key_names_repo_class_module_and_message():
+    assert noise_key("R", "UserWarning", "autofit.x", "hi 3") == \
+        "noise:R:UserWarning:autofit.x:hi <n>"
+    assert noise_key("", "", "", "m").startswith("noise:unknown:Warning:<script>:")
+
+
+def test_the_module_is_stdlib_only_and_imports_nothing_from_heart():
+    """The library CI does not install the Heart: this file is fetched alone."""
+    tree = ast.parse((HEART / "cli_noise.py").read_text())
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = [a.name.split(".")[0] for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, "no relative imports"
+            names = [(node.module or "").split(".")[0]]
+        else:
+            continue
+        for name in names:
+            assert name == "__future__" or name in sys.stdlib_module_names, name

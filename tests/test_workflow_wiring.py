@@ -806,3 +806,105 @@ def test_no_run_retime_import_check_skips_the_workspace_version_check():
     step = _job_steps("no-run-retime.yml", "retime")[
         _retime_index("Check the environment imports")]
     assert step["env"]["PYAUTO_SKIP_WORKSPACE_VERSION_CHECK"] == "1"
+
+
+# ---------------------------------------------------------------------------
+# lib-tests.yml: the CLI-noise plugin (PyAutoHeart#385, M7a). The `unittest`
+# job fetches the Heart's two stdlib-only plugin files, sparse, at the same
+# @main as its composite actions, and loads them with `-p pytest_cli_noise`.
+# A failed fetch must warn and run the suite exactly as before.
+
+NOISE_FETCH_STEP = "Fetch the CLI-noise plugin"
+NOISE_FILES = ["heart/cli_noise.py", "heart/pytest_cli_noise.py"]
+
+
+def _unit_steps():
+    return _job_steps("lib-tests.yml", "unittest")
+
+
+def _composite_owner_and_ref():
+    """The owner/repo and ref the job's composite actions are referenced at."""
+    for step in _unit_steps():
+        uses = str(step.get("uses", ""))
+        if "/.github/actions/" in uses:
+            slug, ref = uses.split("@", 1)
+            return "/".join(slug.split("/")[:2]), ref
+    raise AssertionError("no Heart composite action in the unittest job")
+
+
+def test_lib_tests_fetches_only_the_two_plugin_files_sparse_and_non_fatally():
+    steps = _unit_steps()
+    step = steps[_index(steps, NOISE_FETCH_STEP)]
+    assert step["uses"].startswith("actions/checkout@")
+    assert step["continue-on-error"] is True
+    repo, ref = _composite_owner_and_ref()
+    assert repo.endswith("/PyAutoHeart")
+    assert step["with"]["repository"] == repo
+    assert step["with"]["ref"] == ref == "main"
+    assert step["with"]["path"] == ".heart-plugin"
+    assert step["with"]["sparse-checkout"].split() == NOISE_FILES
+    assert step["with"]["sparse-checkout-cone-mode"] is False
+    assert _index(steps, NOISE_FETCH_STEP) < _index(steps, "Run tests")
+
+
+def test_lib_tests_loads_the_plugin_with_the_repo_set_and_the_upload_unchanged():
+    steps = _unit_steps()
+    step = steps[_index(steps, "Run tests")]
+    assert step["env"]["CLI_NOISE_REPO"] == "${{ steps.map.outputs.repo }}"
+    run = step["run"]
+    assert 'PYTHONPATH="$PYTHONPATH:$ROOT/.heart-plugin/heart"' in run
+    assert 'NOISE_ARGS="-p pytest_cli_noise"' in run
+    assert "--junitxml=test-results/junit.xml $NOISE_ARGS" in run
+    upload = steps[_index(steps, "Upload the unit timings")]
+    assert upload["with"]["path"] == "${{ steps.map.outputs.repo }}/test-results/"
+    assert upload["if"] == "always()"
+
+
+def test_the_nojax_job_does_not_load_the_plugin():
+    steps = _job_steps("lib-tests.yml", "unittest-nojax")
+    assert not any(NOISE_FETCH_STEP in s.get("name", "") for s in steps)
+    assert not any("pytest_cli_noise" in str(s.get("run", "")) for s in steps)
+
+
+def _run_unit_suite_step(tmp_path, with_plugin):
+    """Execute the real `Run tests` shell with a fake pytest that records its
+    argv and PYTHONPATH, with and without the fetched plugin files."""
+    run = _unit_steps()[_index(_unit_steps(), "Run tests")]["run"]
+    run = (run.replace("${{ steps.map.outputs.deps }}", "")
+              .replace("${{ steps.map.outputs.repo }}", "Lib")
+              .replace("${{ inputs.package }}", "pkg"))
+    assert "${{" not in run
+    (tmp_path / "Lib").mkdir()
+    if with_plugin:
+        plugin = tmp_path / ".heart-plugin" / "heart"
+        plugin.mkdir(parents=True)
+        for name in NOISE_FILES:
+            (tmp_path / ".heart-plugin" / name).write_text("")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    fake = bindir / "pytest"
+    fake.write_text('#!/bin/bash\necho "ARGS:$*"\necho "PYTHONPATH:$PYTHONPATH"\n')
+    fake.chmod(0o755)
+    env = {**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}",
+           "PYTHONPATH": ""}
+    return subprocess.run(["bash", "-e", "-c", run], cwd=tmp_path, text=True,
+                          capture_output=True, env=env)
+
+
+def test_the_suite_runs_with_the_plugin_when_it_was_fetched(tmp_path):
+    proc = _run_unit_suite_step(tmp_path, with_plugin=True)
+    assert proc.returncode == 0, proc.stderr
+    args = next(l for l in proc.stdout.splitlines() if l.startswith("ARGS:"))
+    assert args.endswith("--junitxml=test-results/junit.xml -p pytest_cli_noise")
+    assert f"{tmp_path}/.heart-plugin/heart" in proc.stdout
+    assert "::warning::" not in proc.stdout
+
+
+def test_a_failed_fetch_warns_and_runs_the_suite_without_the_plugin(tmp_path):
+    proc = _run_unit_suite_step(tmp_path, with_plugin=False)
+    assert proc.returncode == 0, proc.stderr
+    args = next(l for l in proc.stdout.splitlines() if l.startswith("ARGS:"))
+    assert args.endswith("--junitxml=test-results/junit.xml")
+    assert "pytest_cli_noise" not in args
+    assert ".heart-plugin" not in proc.stdout.split("ARGS:", 1)[1]
+    assert "::warning::CLI-noise plugin not fetched" in proc.stdout

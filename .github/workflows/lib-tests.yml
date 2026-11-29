@@ -318,6 +318,27 @@ jobs:
           print(f"import {pkg}: {seconds}s (returncode {returncode})")
           PY
 
+      # CLI-noise capture (PyAutoHeart#385, M7a): the suite below loads a
+      # Heart pytest plugin that records every Python warning, and every
+      # WARNING-or-above log record from an auto* logger, into
+      # test-results/cli_noise.json, which rides the unit-timings artifact.
+      # The library does not install the Heart, so only the plugin's two
+      # stdlib-only files are fetched, sparse, at the same @main as the
+      # composite actions above. Non-fatal: if this fetch fails the suite
+      # warns and runs exactly as before, without `-p`.
+      - name: Fetch the CLI-noise plugin (two stdlib-only Heart files)
+        id: cli-noise-plugin
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: PyAutoLabs/PyAutoHeart
+          ref: main
+          path: .heart-plugin
+          sparse-checkout: |
+            heart/cli_noise.py
+            heart/pytest_cli_noise.py
+          sparse-checkout-cone-mode: false
+
       - name: Run tests
         env:
           # autonerves defaults the JAX cache to ~/.cache/pyauto_jax when it is
@@ -335,19 +356,32 @@ jobs:
           # out is this one line, or an epoch bump to drop the fat caches.
           JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0"
           NUMBA_CACHE_DIR: ${{ github.workspace }}/.numba_cache
+          # The repo the cli_noise.json rows are keyed by.
+          CLI_NOISE_REPO: ${{ steps.map.outputs.repo }}
         run: |
           export JAX_ENABLE_X64=True
           ROOT="$(pwd)"
           for r in ${{ steps.map.outputs.deps }} ${{ steps.map.outputs.repo }}; do
             export PYTHONPATH="$PYTHONPATH:$ROOT/$r"
           done
+          # The plugin is a recorder, never a gate: present, it is loaded;
+          # absent (the fetch above failed), the suite runs without it.
+          NOISE_ARGS=""
+          if [ -f "$ROOT/.heart-plugin/heart/pytest_cli_noise.py" ] \
+             && [ -f "$ROOT/.heart-plugin/heart/cli_noise.py" ]; then
+            export PYTHONPATH="$PYTHONPATH:$ROOT/.heart-plugin/heart"
+            NOISE_ARGS="-p pytest_cli_noise"
+          else
+            echo "::warning::CLI-noise plugin not fetched; running pytest without -p pytest_cli_noise"
+          fi
           pushd "${{ steps.map.outputs.repo }}"
           # --junitxml is pytest's BUILT-IN machine-readable per-test record:
           # one <testcase> per test with `time` = setup+call+teardown. That is
           # why not `--durations`, which is a console tail of the slowest N that
           # has to be scraped out of a log that expires with the run.
+          # $NOISE_ARGS is unquoted on purpose: empty, it adds no argument.
           pytest --cov ${{ inputs.package }} --cov-report xml:coverage.xml \
-                 --junitxml=test-results/junit.xml
+                 --junitxml=test-results/junit.xml $NOISE_ARGS
 
       - name: Record cache state (rides the unit-timings artifact)
         # This file is the unit of measurement for the whole cache story: every
