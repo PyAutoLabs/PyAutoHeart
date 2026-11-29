@@ -119,6 +119,17 @@ def test_selection_is_main_only_a_newer_pr_leg_never_displaces_main():
     assert smt.branch_notes(listing) == []
 
 
+def test_a_fork_branch_called_main_is_not_main():
+    """A fork PR's head_branch is the bare ref "main"; the repository ids
+    differ, so the newer fork artifact is skipped and the real main wins."""
+    real = _artifact(id_=1, created="2026-09-01T10:00:00Z", run_id=5)
+    real["workflow_run"].update(repository_id=100, head_repository_id=100)
+    fork = _artifact(id_=2, created="2026-09-03T10:00:00Z", run_id=8)
+    fork["workflow_run"].update(repository_id=100, head_repository_id=999)
+    (picked,) = smt.select_artifacts([real, fork])
+    assert picked["id"] == 1
+
+
 def test_a_leg_seen_only_off_main_gives_no_row_and_a_sidecar_note(
         tmp_path, monkeypatch, capsys):
     """No silent fallback: the 3.11 leg ran only on a PR branch, so it gives no

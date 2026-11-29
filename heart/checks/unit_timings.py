@@ -477,7 +477,7 @@ def build_sidecar(
     whole would multiply every artifact downstream — the sidecar, the rollup and
     the committed record — for rows nothing renders. ``suite`` keeps the
     coverage behind them visible.
-    
+
     ``notes`` are the legs the listing shows only on non-``main`` branches
     (``branch_notes``): such a leg gives no row (timings are main-only, with no
     fallback), and the note keeps it visible rather than silently absent.

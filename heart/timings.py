@@ -42,11 +42,12 @@ Deliberate choices, each one a recorded lesson:
   record and exit 0. An unparseable line is skipped and *counted*, so the
   census can say the record has a hole rather than pretending it does not.
 * **Baselines are main-only.** ``previous_script_rows``,
-  ``previous_unit_rows`` and ``import_history`` skip every line whose ``head_branch`` is not ``main``
-  (a line without the field included), the test ``unit_history`` already
-  used. Older PR, feature and release legs stay in the file — append-only —
-  but M3a's over-budget rows feed Brain's maintenance findings (M3b), so a
-  branch's run must never be main's baseline. New appends are ``main`` only
+  ``previous_unit_rows`` and ``import_history`` skip every line whose
+  ``head_branch`` is not ``main`` (a line without the field included), the
+  test ``unit_history`` already used. Older PR, feature and release legs
+  stay in the file — append-only — but M3a's over-budget rows feed Brain's
+  maintenance findings (M3b), so a branch's run must never be main's
+  baseline. New appends are ``main`` only
   because ``smoke_timings.select_artifacts`` selects ``main`` runs only.
 * **Single writer.** Only the daily cloud job appends (the workflow's own
   comment says so). A dev-box tick never does — two writers on an append-only

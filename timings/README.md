@@ -186,8 +186,8 @@ the run, a quiet week records nothing, which is the truth.
 line whose `head_branch` is not `main` (or that has none). Older PR, feature and
 release lines stay in the files, because the record is append-only. A leg with
 no `main` run in the artifact window gives no row and a sidecar note. It never
-falls back to another branch. The reason: M3a's over-budget rows feed Brain's
-maintenance findings (M3b), so they must describe `main`.
+falls back to another branch. The reason: over-budget rows become maintenance
+findings in Brain, so they must describe `main`.
 
 ## `epochs.jsonl` — where the world changed
 

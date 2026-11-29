@@ -267,7 +267,10 @@ def select_artifacts(
     other branch's artifact is skipped BEFORE "newest per leg" is chosen, so a
     newer PR run never displaces an older ``main`` one. There is no fallback:
     a leg with no ``main`` artifact in the listing gives no row at all, and
-    ``legs_without_branch`` names it so the sidecar can say so. ``branch=None``
+    ``legs_without_branch`` names it so the sidecar can say so. A run from a
+    fork (``head_repository_id`` and ``repository_id`` both present and
+    different) is skipped too: a fork's branch called ``main`` is not main.
+    ``branch=None``
     is the any-branch selection ``legs_without_branch`` compares against.
 
     Accepts the REST ``{"artifacts": [...]}`` object the shell leg fetches and
@@ -302,6 +305,12 @@ def select_artifacts(
         run = run if isinstance(run, dict) else {}
         if branch is not None and str(run.get("head_branch") or "") != branch:
             # Main-only: a PR / feature / release leg is not main's timing.
+            continue
+        head_repo = _as_int(run.get("head_repository_id"))
+        base_repo = _as_int(run.get("repository_id"))
+        if (branch is not None and head_repo is not None
+                and base_repo is not None and head_repo != base_repo):
+            # A fork PR whose branch is called `main` is still not main.
             continue
         row = {
             "id": art_id,
@@ -637,7 +646,7 @@ def build_sidecar(
     repo with no slow scripts. A single leg that failed to download keeps its
     provenance (run, python, url) with its own ``error`` and no entries — one
     leg's 403 must not lose the other leg.
-    
+
     ``notes`` are the legs the listing shows only on non-``main`` branches
     (``branch_notes``): such a leg gives no row (timings are main-only, with no
     fallback), and the note keeps it visible rather than silently absent.
