@@ -168,8 +168,8 @@ def test_main_writes_no_smoke_sidecar_when_no_leg_carries_the_file(tmp_path):
 
 
 # --- history -----------------------------------------------------------------
-def _roll(tmp_path, run_id=7):
-    rec = _record("Data has no positive values", 3)
+def _roll(tmp_path, run_id=7, count=3):
+    rec = _record("Data has no positive values", count)
     legs = [{"artifact": _art(1, "3.12", run_id=run_id),
              "dir": _leg_dir(tmp_path, f"h{run_id}", [rec]), "error": ""}]
     return cn.aggregate([_side("RepoA", legs),
@@ -189,7 +189,9 @@ def test_history_appends_one_line_per_repo_per_run(tmp_path):
         "date": "2026-06-01", "at": "2026-05-31T10:00:00Z", "run_ids": ["7"],
         "run_url": "https://github.com/OwnerX/RepoA/actions/runs/7",
         "head_sha": "abc123", "head_branch": "main", "legs": ["unit/3.12"],
-        "keys": {"noise:RepoA:UserWarning:test_autoa.mod:Data has no positive values": 3}}]
+        "keys": {"noise:RepoA:UserWarning:test_autoa.mod:Data has no positive values": 3},
+        "totals": {"keys": 1, "records": 3, "first_party": 3, "third_party": 0},
+        "omitted": 0}]
     # The missing repo gets no line: no data is not zero noise.
     assert not (rec / "noise" / "RepoB.jsonl").exists()
     # The same run re-read on a quiet day is not a second observation...
@@ -197,10 +199,46 @@ def test_history_appends_one_line_per_repo_per_run(tmp_path):
     assert len(timings.read_jsonl(rec / "noise" / "RepoA.jsonl")[0]) == 1
     census = json.loads((tmp_path / "census.json").read_text())
     assert census["appended_today"]["noise"] == {}
-    # ...but a new run is.
-    (tmp_path / "cli_noise.json").write_text(json.dumps(_roll(tmp_path, run_id=8)))
+    # ...but a new run whose noise changed is.
+    (tmp_path / "cli_noise.json").write_text(json.dumps(_roll(tmp_path, run_id=8, count=4)))
     assert timings.main(argv) == 0
     assert len(timings.read_jsonl(rec / "noise" / "RepoA.jsonl")[0]) == 2
+
+
+def test_a_new_run_with_identical_noise_adds_no_line(tmp_path):
+    path = tmp_path / "noise" / "RepoA.jsonl"
+    first = timings.noise_lines_from_rollup(_roll(tmp_path, run_id=7), "2026-06-01")["RepoA"]
+    same = timings.noise_lines_from_rollup(_roll(tmp_path, run_id=8), "2026-06-02")["RepoA"]
+    moved = timings.noise_lines_from_rollup(_roll(tmp_path, run_id=9, count=5),
+                                            "2026-06-03")["RepoA"]
+    assert same["run_ids"] != first["run_ids"] and same["keys"] == first["keys"]
+    assert timings.append_noise(path, first) is True
+    assert timings.append_noise(path, same) is False          # unchanged content
+    assert timings.append_noise(path, moved) is True
+    assert [l["run_ids"] for l in timings.read_jsonl(path)[0]] == [["7"], ["9"]]
+
+
+def test_a_history_line_keeps_the_top_n_keys_and_counts_the_rest(tmp_path):
+    n = cn.NOISE_HISTORY_TOP_N + 7
+    def word(i):  # digits would normalise to <n>; letters stay distinct
+        return "".join(chr(97 + int(d)) for d in f"{i:03d}")
+
+    recs = [_record(f"message {word(i)}", i + 1,
+                    module="test_autoa.mod" if i % 2 else "numpy.core") for i in range(n)]
+    side = _side("RepoA", [{"artifact": _art(1, "3.12"),
+                            "dir": _leg_dir(tmp_path, "cap", recs), "error": ""}])
+    roll = cn.aggregate([side], TS)
+    line = timings.noise_lines_from_rollup(roll, "2026-06-01")["RepoA"]
+    assert cn.NOISE_HISTORY_TOP_N == 50
+    assert len(line["keys"]) == 50 and line["omitted"] == 7
+    # The 50 highest counts survive; the 7 smallest (counts 1..7) are left out.
+    assert sorted(line["keys"].values()) == list(range(8, n + 1))
+    total = n * (n + 1) // 2
+    first = sum(i + 1 for i in range(n) if i % 2)
+    assert line["totals"] == {"keys": n, "records": total,
+                              "first_party": first, "third_party": total - first}
+    # The full set is still in the rollup the board reads.
+    assert roll["repos"]["RepoA"]["distinct"] == n
 
 
 # --- board -------------------------------------------------------------------

@@ -19,7 +19,7 @@ Layout::
     timings/gates.jsonl          # one line per UTC date
     timings/scripts/<repo>.jsonl # one line per (python leg, run id)
     timings/unit/<repo>.jsonl    # one line per (python leg, run id)
-    timings/noise/<repo>.jsonl   # one line per run (its legs' run ids), M7c
+    timings/noise/<repo>.jsonl   # one line per changed run: top-50 keys, M7c
 
 Deliberate choices, each one a recorded lesson:
 
@@ -1051,17 +1051,22 @@ def noise_lines_from_rollup(rollup: Any, today: str) -> dict[str, dict[str, Any]
 
 
 def append_noise(path: Path | str, line: dict[str, Any] | None) -> bool:
-    """Append one noise line unless that run is already recorded.
+    """Append one noise line unless it adds nothing. Returns whether it landed.
 
-    Keyed by the run ids of the legs read, never by the day: a quiet week
-    hands the daily job the same main run seven times, and that is one
-    observation.
+    Skipped when that run is already recorded (keyed by the run ids of the
+    legs read, never by the day: a quiet week hands the daily job the same
+    main run seven times), and skipped when its ``keys`` map and ``totals``
+    are identical to the repo's previous line: a new run with unchanged noise
+    is not worth a committed line.
     """
     if not isinstance(line, dict) or not line.get("run_ids"):
         return False
     key = tuple(str(r) for r in line["run_ids"])
     existing, _ = read_jsonl(path)
     if any(tuple(str(r) for r in (rec.get("run_ids") or [])) == key for rec in existing):
+        return False
+    if existing and (existing[-1].get("keys") == line.get("keys")
+                     and existing[-1].get("totals") == line.get("totals")):
         return False
     _append(path, [line])
     return True

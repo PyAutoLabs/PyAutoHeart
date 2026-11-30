@@ -29,7 +29,7 @@ timings/epochs.jsonl         # one line per epoch boundary  — a human writes i
 timings/gates.jsonl          # one line per UTC date
 timings/scripts/<repo>.jsonl # one line per (python leg, run id)  — smoke scripts
 timings/unit/<repo>.jsonl    # one line per (python leg, run id)  — unit tests + import
-timings/noise/<repo>.jsonl   # one line per run (its legs' run ids) — CLI noise (M7c)
+timings/noise/<repo>.jsonl   # one line per run whose noise changed — CLI noise (M7c)
 ```
 
 `gates.jsonl`, `timings/scripts/`, `timings/unit/` and `timings/noise/` are created by the first
@@ -156,26 +156,34 @@ libraries' own CI feeds through
 * A test that drops out of the slowest N simply has no baseline next run. That
   is honest: nothing was recorded about it.
 
-### `noise/<repo>.jsonl` — one line per run
+### `noise/<repo>.jsonl` — one line per run whose noise changed
 
-One JSON object per line, from `cli_noise.json` — the rollup
+One JSON object per line, from `cli_noise.json`. That is the rollup
 [`heart/checks/cli_noise.py`](../heart/checks/cli_noise.py) builds from the
-`cli_noise.json` M7a's plugin writes into each library's main
+`cli_noise.json` that M7a's plugin writes into each library's main
 `unit-timings-<py>` artifact:
 
 ```json
 {"date":"2026-11-30","at":"2026-11-29T23:31:00Z","run_ids":["555"],
  "run_url":"https://ci.invalid/OwnerX/RepoA/actions/runs/555",
  "head_sha":"abc123","head_branch":"main","legs":["unit/3.12","unit/3.13"],
- "keys":{"noise:RepoA:UserWarning:pkg.mod:msg <n>":60}}
+ "keys":{"noise:RepoA:UserWarning:pkg.mod:msg <n>":60},
+ "totals":{"keys":208,"records":3642,"first_party":2355,"third_party":1287},
+ "omitted":158}
 ```
 
-* `keys` is Heart's re-keyed `{key: count}`, summed over the run's legs. The
-  key is Heart's own (`heart.cli_noise.noise_key` at append time), never the
-  one the plugin wrote.
-* Keyed by `run_ids`, never by the day. A repo whose noise was not read (no
-  `cli_noise.json`, a failed listing or download) gets **no line**: no data is
-  not zero noise. An empty `keys` is a run that was read and was quiet.
+* `keys` holds only the **top 50 keys by count** (`NOISE_HISTORY_TOP_N`),
+  summed over the run's legs. `totals` covers every key, and `omitted` is
+  how many keys were left out. The full per-key detail is in
+  `state/cli_noise.json` and the board's `performance.noise` block, never in
+  git. A key is Heart's own (`heart.cli_noise.noise_key` at append time),
+  never the one the plugin wrote.
+* **Deduped on run and on content.** A line is skipped when its `run_ids` are
+  already recorded, and also when its `keys` and `totals` equal the repo's
+  previous line: an unchanged run adds nothing.
+* A repo whose noise was not read (no `cli_noise.json`, or a failed listing
+  or download) gets **no line**, because no data is not zero noise. An empty
+  `keys` with zero `totals` is a run that was read and was quiet.
 
 ## The two rules
 

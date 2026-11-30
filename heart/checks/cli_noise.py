@@ -91,6 +91,9 @@ NO_SIDECAR = "no unit-timings ingest ran for this repo"
 NO_LEGS = "no main unit-timings artifact in the window"
 MAX_REASON = 200
 _RAW_MAX = 500  # the plugin's own RAW_MAX
+# Keys per committed history line (timings/noise/<repo>.jsonl): the top N by
+# count. The full set stays in state/cli_noise.json, never in git.
+NOISE_HISTORY_TOP_N = 50
 
 
 # --- one leg -----------------------------------------------------------------
@@ -348,20 +351,36 @@ def aggregate(sidecars: list[dict[str, Any]], ts: str,
 
 
 def history_line(repo: str, entry: dict[str, Any], today: str) -> dict[str, Any] | None:
-    """One ``timings/noise/<repo>.jsonl`` line: this run's ``{key: count}``.
+    """One ``timings/noise/<repo>.jsonl`` line: this run's top ``{key: count}``.
+
+    Only the ``NOISE_HISTORY_TOP_N`` keys with the highest counts are kept
+    (ties broken by key), with ``totals`` (``keys``, ``records``,
+    ``first_party``, ``third_party``) over ALL keys and ``omitted``, the
+    number of keys left out. This file is committed forever; the full per-key
+    detail lives in ``state/cli_noise.json`` and the board block, not in git.
 
     Identity is the sorted run ids of the legs read, so the same run re-read
-    on a quiet day is not a second observation. ``head_sha`` and ``run_url``
-    are the newest leg's. A repo with no leg read gives no line: an absence of
-    data is not an observation of zero noise.
+    on a quiet day is not a second observation (``heart.timings.append_noise``
+    also skips a line whose content matches the previous one). ``head_sha``
+    and ``run_url`` are the newest leg's. A repo with no leg read gives no
+    line: an absence of data is not an observation of zero noise.
     """
     legs = [l for l in (entry or {}).get("legs") or [] if isinstance(l, dict)]
     run_ids = sorted({str(l.get("run_id")) for l in legs if l.get("run_id") is not None})
     if not repo or not run_ids:
         return None
     newest = max(legs, key=lambda l: (str(l.get("at") or ""), str(l.get("run_id"))))
-    keys = {str(r["key"]): int(r.get("count") or 0)
-            for r in entry.get("keys") or [] if isinstance(r, dict) and r.get("key")}
+    rows = [r for r in entry.get("keys") or [] if isinstance(r, dict) and r.get("key")]
+    counts: dict[str, int] = {}
+    first = third = 0
+    for r in rows:
+        n = int(r.get("count") or 0)
+        counts[str(r["key"])] = counts.get(str(r["key"]), 0) + n
+        if r.get("origin") == "first_party":
+            first += n
+        else:
+            third += n
+    top = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:NOISE_HISTORY_TOP_N]
     return {
         "date": today,
         "at": str(newest.get("at") or ""),
@@ -370,7 +389,10 @@ def history_line(repo: str, entry: dict[str, Any], today: str) -> dict[str, Any]
         "head_sha": str(newest.get("head_sha") or ""),
         "head_branch": str(newest.get("head_branch") or ""),
         "legs": sorted(f"{l.get('source') or 'unit'}/{l.get('python') or '?'}" for l in legs),
-        "keys": {k: keys[k] for k in sorted(keys)},
+        "keys": {k: v for k, v in sorted(top)},
+        "totals": {"keys": len(counts), "records": first + third,
+                   "first_party": first, "third_party": third},
+        "omitted": len(counts) - len(top),
     }
 
 
