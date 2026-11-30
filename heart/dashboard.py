@@ -1523,8 +1523,10 @@ def _performance_sections(snapshot: dict, sections: list[Section]) -> dict | Non
     # the next render's fallback read exactly what they always read.
     record = snapshot.get("timings_record")
     record = record if isinstance(record, dict) else {}
+    # The CLI-noise block (M7c): advisory, never a Section.
+    noise = _noise_block(snapshot)
     if not ct and not nr and not st and not ut:
-        return None
+        return noise or None
 
     gates = [g for g in (ct.get("gates") or []) if isinstance(g, dict)]
     events = [e for e in (ct.get("events") or []) if isinstance(e, dict)]
@@ -1619,7 +1621,126 @@ def _performance_sections(snapshot: dict, sections: list[Section]) -> dict | Non
         # comparing two boards across a boundary needs to know the baseline
         # changed underneath them.
         block["epoch"] = {"label": str(epoch["label"]), "date": str(epoch["date"])}
+    block.update(noise)
     return block
+
+
+# The board carries the top N noise keys per repo; the whole re-keyed set
+# stays in state/cli_noise.json (and its history in timings/noise/).
+NOISE_TOP_N = 10
+_NOISE_ROW_KEYS = ("key", "warncls", "module", "msg", "origin", "kind",
+                   "count", "by_leg", "first_nodeid", "path")
+
+
+def _noise_block(snapshot: dict) -> dict:
+    """``{"noise": ...}`` for the performance block, or ``{}`` (M7c).
+
+    Built from ``snapshot["cli_noise"]`` (``heart/checks/cli_noise.py``):
+    the top ``NOISE_TOP_N`` keys per repo, the per-repo and overall totals,
+    and the coverage (repos read, repos missing with a reason, plugin errors),
+    so "not covered" can never read as "no noise". Advisory by construction,
+    like the budget block: NOT a Section, so never a monitoring finding
+    (``monitoring.walk`` also skips the ``noise`` key), never a readiness
+    input. Only the top rows are published, to keep ``board.json`` small.
+    """
+    cn = snapshot.get("cli_noise")
+    if not isinstance(cn, dict) or not cn:
+        return {}
+    repos = cn.get("repos") if isinstance(cn.get("repos"), dict) else {}
+    rows: list[dict] = []
+    per_repo: dict[str, dict] = {}
+    for repo in sorted(repos):
+        entry = repos[repo] if isinstance(repos[repo], dict) else {}
+        keys = [k for k in entry.get("keys") or [] if isinstance(k, dict)]
+        for k in keys[:NOISE_TOP_N]:
+            row = {"repo": repo, **{f: k[f] for f in _NOISE_ROW_KEYS if f in k}}
+            if isinstance(row.get("first_nodeid"), str):
+                row["first_nodeid"] = row["first_nodeid"][:160]
+            rows.append(row)
+        per_repo[repo] = {
+            **{f: entry.get(f) for f in ("total", "distinct", "first_party",
+                                         "third_party")},
+            "shown": min(len(keys), NOISE_TOP_N),
+            "run_urls": sorted({str(l.get("run_url")) for l in entry.get("legs") or []
+                                if isinstance(l, dict) and l.get("run_url")}),
+        }
+    cov = cn.get("coverage") if isinstance(cn.get("coverage"), dict) else {}
+    return {"noise": {
+        "schema": 1,
+        "observed_at": cn.get("ts"),
+        "top_n": NOISE_TOP_N,
+        "rows": rows,
+        "repos": per_repo,
+        "totals": dict(cn.get("totals") or {}),
+        "coverage": {
+            "repos_read": list(cov.get("repos_read") or []),
+            "repos_missing": [m for m in cov.get("repos_missing") or [] if isinstance(m, dict)],
+            "legs_missing": [m for m in cov.get("legs_missing") or [] if isinstance(m, dict)],
+            "errors": [e for e in cov.get("errors") or [] if isinstance(e, dict)],
+        },
+    }}
+
+
+def _html_noise(performance: dict | None) -> str:
+    """The "CLI noise" panel: the top keys per repo with an origin badge, and
+    the coverage beside them. Drawn from ``performance.noise``, never a
+    Section (advisory, like "Over budget")."""
+    if not isinstance(performance, dict) or not isinstance(performance.get("noise"), dict):
+        return ""
+    noise = performance["noise"]
+    cov = noise.get("coverage") if isinstance(noise.get("coverage"), dict) else {}
+    read = list(cov.get("repos_read") or [])
+    missing = [m for m in cov.get("repos_missing") or [] if isinstance(m, dict)]
+    errors = [e for e in cov.get("errors") or [] if isinstance(e, dict)]
+    totals = noise.get("totals") if isinstance(noise.get("totals"), dict) else {}
+    rows = [r for r in noise.get("rows") or [] if isinstance(r, dict)]
+    parts = [f"{totals.get('count', 0)} records · {totals.get('keys', 0)} keys "
+             f"across {len(read)} repos"] if read else ["no noise data read"]
+    if missing:
+        parts.append(f"{len(missing)} not covered")
+    if errors:
+        parts.append(f"{len(errors)} plugin errors")
+    summary = " · ".join(parts)
+    body = ""
+    per_repo = noise.get("repos") if isinstance(noise.get("repos"), dict) else {}
+    for repo in sorted(per_repo):
+        info = per_repo[repo] if isinstance(per_repo[repo], dict) else {}
+        head = (f"{repo}: {info.get('total', 0)} records, {info.get('distinct', 0)} keys "
+                f"(top {info.get('shown', 0)} shown)")
+        links = "".join(f' <a class="out" href="{_html.escape(u, quote=True)}">run ↗</a>'
+                        for u in info.get("run_urls") or [])
+        items = []
+        for r in (r for r in rows if r.get("repo") == repo):
+            origin = str(r.get("origin") or "third_party")
+            badge = (f'<span class="origin {_html.escape(origin, quote=True)}">'
+                     f'{_html.escape(origin.replace("_", " "))}</span>')
+            text = f"{r.get('count', 0)}× {r.get('warncls')} {r.get('module')}: {r.get('msg')}"
+            items.append(f"<li>{badge}{_html.escape(text)}</li>")
+        body += f"<p><strong>{_html.escape(head)}</strong>{links}</p>"
+        if items:
+            body += f'<ul class="det">{"".join(items)}</ul>'
+    if missing:
+        body += ("<p>Not covered (no data is not \u201cno noise\u201d)</p><ul class=\"det\">"
+                 + "".join(f"<li>{_html.escape(str(m.get('repo')))}: "
+                           f"{_html.escape(str(m.get('reason')))}</li>" for m in missing)
+                 + "</ul>")
+    if errors:
+        body += ("<p>Plugin errors</p><ul class=\"det\">"
+                 + "".join(f"<li>{_html.escape(str(e.get('repo')))} "
+                           f"{_html.escape(str(e.get('source') or ''))}/"
+                           f"{_html.escape(str(e.get('python') or '?'))}: "
+                           f"{_html.escape(str(e.get('error')))}</li>" for e in errors)
+                 + "</ul>")
+    body += "<p>advisory; never a readiness input or a monitoring finding</p>"
+    first = any(r.get("origin") == "first_party" for r in rows)
+    cls = _STATE_HTML[UNOBS if not read else WARN if first else OK]
+    return (f'<div class="check-row {cls}"><details class="check" id="check-cli_noise">'
+            f'<summary><span class="dot" aria-hidden="true"></span>'
+            f'<span class="name">CLI noise</span>'
+            f'<span class="sum" title="{_html.escape(summary, quote=True)}">'
+            f'{_html.escape(summary)}</span></summary>'
+            f'<div class="check-body">{body}</div></details>'
+            f'<div class="row-actions"></div></div>')
 
 
 def _budget_block(ct: dict, st: dict, ut: dict) -> dict:
@@ -2299,6 +2420,10 @@ ul.det li{margin:.5rem 0;overflow-wrap:anywhere}
    rather than break the page. The shared theme's `overflow-wrap` does the
    rest. */
 a.out{font-size:.85rem}
+/* CLI noise (M7c): who owns the noise, at a glance. */
+.origin{display:inline-block;font-size:.75rem;line-height:1.4;padding:0 .4rem;
+ margin-right:.45rem;border:1px solid var(--line);border-radius:6px;color:var(--muted)}
+.origin.first_party{border-color:var(--warn);color:var(--warn)}
 .stale{background:var(--btn);border:1px solid var(--warn);color:var(--warn);
  padding:.55rem .75rem;border-radius:8px}
 .reasons{margin:1.5rem 0}
@@ -2609,7 +2734,7 @@ def _render_html(board: Board) -> str:
 {panel}
 {resource_html}
 <h2 id="observed-checks">Observed checks</h2>
-<div class="board">{''.join(rows)}{_html_over_budget(board.performance)}</div>
+<div class="board">{''.join(rows)}{_html_over_budget(board.performance)}{_html_noise(board.performance)}</div>
 <section aria-labelledby="score-heading">
 <h2 id="score-heading">Score</h2>
 <p class="score-value"><strong>{monitoring_score(board)}/100</strong>

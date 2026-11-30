@@ -29,9 +29,10 @@ timings/epochs.jsonl         # one line per epoch boundary  — a human writes i
 timings/gates.jsonl          # one line per UTC date
 timings/scripts/<repo>.jsonl # one line per (python leg, run id)  — smoke scripts
 timings/unit/<repo>.jsonl    # one line per (python leg, run id)  — unit tests + import
+timings/noise/<repo>.jsonl   # one line per run (its legs' run ids) — CLI noise (M7c)
 ```
 
-`gates.jsonl`, `timings/scripts/` and `timings/unit/` are created by the first
+`gates.jsonl`, `timings/scripts/`, `timings/unit/` and `timings/noise/` are created by the first
 run that has something to record; an empty file is not a record, so they are not
 committed ahead of the data.
 
@@ -154,6 +155,27 @@ libraries' own CI feeds through
   which is why a null is skipped rather than carried as a zero.
 * A test that drops out of the slowest N simply has no baseline next run. That
   is honest: nothing was recorded about it.
+
+### `noise/<repo>.jsonl` — one line per run
+
+One JSON object per line, from `cli_noise.json` — the rollup
+[`heart/checks/cli_noise.py`](../heart/checks/cli_noise.py) builds from the
+`cli_noise.json` M7a's plugin writes into each library's main
+`unit-timings-<py>` artifact:
+
+```json
+{"date":"2026-11-30","at":"2026-11-29T23:31:00Z","run_ids":["555"],
+ "run_url":"https://ci.invalid/OwnerX/RepoA/actions/runs/555",
+ "head_sha":"abc123","head_branch":"main","legs":["unit/3.12","unit/3.13"],
+ "keys":{"noise:RepoA:UserWarning:pkg.mod:msg <n>":60}}
+```
+
+* `keys` is Heart's re-keyed `{key: count}`, summed over the run's legs. The
+  key is Heart's own (`heart.cli_noise.noise_key` at append time), never the
+  one the plugin wrote.
+* Keyed by `run_ids`, never by the day. A repo whose noise was not read (no
+  `cli_noise.json`, a failed listing or download) gets **no line**: no data is
+  not zero noise. An empty `keys` is a run that was read and was quiet.
 
 ## The two rules
 

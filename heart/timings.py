@@ -19,6 +19,7 @@ Layout::
     timings/gates.jsonl          # one line per UTC date
     timings/scripts/<repo>.jsonl # one line per (python leg, run id)
     timings/unit/<repo>.jsonl    # one line per (python leg, run id)
+    timings/noise/<repo>.jsonl   # one line per run (its legs' run ids), M7c
 
 Deliberate choices, each one a recorded lesson:
 
@@ -124,6 +125,7 @@ TIMINGS_DIR = HEART_HOME / "timings"
 GATES_FILE = TIMINGS_DIR / "gates.jsonl"
 SCRIPTS_DIR = TIMINGS_DIR / "scripts"
 UNIT_DIR = TIMINGS_DIR / "unit"
+NOISE_DIR = TIMINGS_DIR / "noise"
 # The boundaries. A HUMAN writes this, through the `epoch` verb in a PR; the
 # daily job never does — an epoch boundary is a judgement about the world (a
 # rebuild, a runner change, a cap change), not something a daily job can
@@ -151,6 +153,11 @@ EMPTY_CENSUS = {
 def scripts_file(repo: str, directory: Path | str = TIMINGS_DIR) -> Path:
     """The per-repo scripts record path under ``directory``."""
     return Path(directory) / "scripts" / f"{repo}.jsonl"
+
+
+def noise_file(repo: str, directory: Path | str = TIMINGS_DIR) -> Path:
+    """The per-repo CLI-noise history path under ``directory`` (M7c)."""
+    return Path(directory) / "noise" / f"{repo}.jsonl"
 
 
 def unit_file(repo: str, directory: Path | str = TIMINGS_DIR) -> Path:
@@ -1020,6 +1027,46 @@ def unit_history(
     return out
 
 
+# --- CLI noise (M7c) ---------------------------------------------------------
+def noise_lines_from_rollup(rollup: Any, today: str) -> dict[str, dict[str, Any]]:
+    """``{repo: line}`` from a ``cli_noise_rollup/1`` rollup.
+
+    One line per repo per run: the run's head SHA, ``run_url`` and the
+    Heart-re-keyed ``{key: count}`` summed over its legs. A repo whose noise
+    was not read (``coverage.repos_missing``) has no line: no data is not zero
+    noise. The line itself is ``heart.checks.cli_noise.history_line``.
+    """
+    from heart.checks.cli_noise import history_line
+
+    out: dict[str, dict[str, Any]] = {}
+    if not isinstance(rollup, dict) or not isinstance(rollup.get("repos"), dict):
+        return out
+    for repo, entry in sorted(rollup["repos"].items()):
+        if not isinstance(entry, dict):
+            continue
+        line = history_line(str(repo), entry, today)
+        if line is not None:
+            out[str(repo)] = line
+    return out
+
+
+def append_noise(path: Path | str, line: dict[str, Any] | None) -> bool:
+    """Append one noise line unless that run is already recorded.
+
+    Keyed by the run ids of the legs read, never by the day: a quiet week
+    hands the daily job the same main run seven times, and that is one
+    observation.
+    """
+    if not isinstance(line, dict) or not line.get("run_ids"):
+        return False
+    key = tuple(str(r) for r in line["run_ids"])
+    existing, _ = read_jsonl(path)
+    if any(tuple(str(r) for r in (rec.get("run_ids") or [])) == key for rec in existing):
+        return False
+    _append(path, [line])
+    return True
+
+
 # --- census ------------------------------------------------------------------
 def census(directory: Path | str = TIMINGS_DIR) -> dict[str, Any]:
     """What the record holds — the one-screen answer, and the board's detail.
@@ -1120,6 +1167,15 @@ def _do_append(ns: argparse.Namespace) -> int:
             appended_unit[repo] = added
             unit_added += added
 
+    appended_noise: dict[str, int] = {}
+    if ns.cli_noise:
+        for repo, line in sorted(noise_lines_from_rollup(
+                _read_rollup(ns.cli_noise), today).items()):
+            if append_noise(noise_file(repo, directory), line):
+                appended_noise[repo] = 1
+            else:
+                skipped += 1
+
     payload = dict(census(directory))
     payload["appended_today"] = {"gates": gates_added, "scripts": appended}
     # The unit slice reports itself only when it was ASKED for, so an older
@@ -1128,6 +1184,8 @@ def _do_append(ns: argparse.Namespace) -> int:
     # slice whether or not this run was handed a rollup for it.)
     if ns.unit_timings:
         payload["appended_today"]["unit"] = appended_unit
+    if ns.cli_noise:
+        payload["appended_today"]["noise"] = appended_noise
     # The unit trend the board draws, read back AFTER today's append so the
     # charts end on today. Beside the census, never inside `census()`: that is
     # the record's key set (and `show`'s output), this is a view for the render.
@@ -1146,6 +1204,8 @@ def _do_append(ns: argparse.Namespace) -> int:
     )
     if ns.unit_timings:
         line += f", unit +{unit_added} lines across {len(appended_unit)} repos"
+    if ns.cli_noise:
+        line += f", noise +{len(appended_noise)} lines"
     print(f"{line}, {skipped} skipped (already recorded)")
     return 0
 
@@ -1196,6 +1256,9 @@ def main(argv: list[str] | None = None) -> int:
     ap_append.add_argument("--unit-timings", default="",
                            help="the unit_timings.json rollup (per-test "
                                 "durations + import seconds); missing => "
+                                "nothing to append from that slice")
+    ap_append.add_argument("--cli-noise", default="",
+                           help="the cli_noise.json rollup (M7c); missing => "
                                 "nothing to append from that slice")
     ap_append.add_argument("--today", default="",
                            help="ISO date for the gates line (default: today, UTC)")

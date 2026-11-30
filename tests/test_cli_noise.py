@@ -76,6 +76,27 @@ def test_normalise_goldens(raw, want):
     assert normalise(raw) == want
 
 
+# M7c nits (the M7a review): a setuptools-scm local/dev version is ONE <v>,
+# and every exponent shape is ONE <n>.
+@pytest.mark.parametrize("raw, want", [
+    ("autofit 0.1.dev123+gabc1234d loaded", "autofit <v> loaded"),
+    ("pkg 0.1.dev124+gdef5678a.d20261130 ok", "pkg <v> ok"),
+    ("pkg 2026.6.1.1.dev100 here", "pkg <v> here"),
+    ("built 1.0.0+local.7 and 1.2+cpu", "built <v> and <v>"),
+    ("tol 1.2e-05", "tol <n>"),
+    ("tol 3e10", "tol <n>"),
+    ("lr=1E+3 then 2.5e-3", "lr=<n> then <n>"),
+])
+def test_normalise_m7c_goldens(raw, want):
+    assert normalise(raw) == want
+
+
+def test_local_versions_and_exponents_do_not_split_keys():
+    a = noise_key("R", "UserWarning", "m", "pkg 0.1.dev123+gabc1234d tol 1.2e-05")
+    b = noise_key("R", "UserWarning", "m", "pkg 0.1.dev124+gdef5678a tol 3e10")
+    assert a == b == "noise:R:UserWarning:m:pkg <v> tol <n>"
+
+
 def test_long_messages_are_cut_at_a_word():
     text = normalise(" ".join(["abcdefghi"] * 30))
     assert len(text) <= cli_noise.MAX_MSG

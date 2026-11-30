@@ -15,7 +15,8 @@ name: Heart Health
 #                            <!-- heart:begin -->…<!-- heart:end --> md block
 #      and commits, beside that block, the day's lines of the PERMANENT timing
 #      record (timings/gates.jsonl + timings/scripts/<repo>.jsonl +
-#      timings/unit/<repo>.jsonl). This job is the record's single writer; the
+#      timings/unit/<repo>.jsonl + the CLI-noise history
+#      timings/noise/<repo>.jsonl, M7c). This job is the record's single writer; the
 #      timing checks read it back as the first source for their baselines, with
 #      the published board.json only as the fallback, so a Pages gap no longer
 #      loses history — and for unit_timings the record is the ONLY baseline,
@@ -195,7 +196,8 @@ jobs:
           PYTHONPATH="$PWD" python -m heart.timings append \
             --ci-timing "$HEART_STATE_DIR/ci_timing.json" \
             --smoke-timings "$HEART_STATE_DIR/smoke_timings.json" \
-            --unit-timings "$HEART_STATE_DIR/unit_timings.json"
+            --unit-timings "$HEART_STATE_DIR/unit_timings.json" \
+            --cli-noise "$HEART_STATE_DIR/cli_noise.json"
 
       - name: Aggregate snapshot + compute readiness verdict
         run: |
@@ -270,6 +272,7 @@ jobs:
           if [ -n "$(git status --porcelain README.md timings/)" ]; then
             git config user.name  "pyautolabs-bot[bot]"
             git config user.email "346909844+pyautolabs-bot[bot]@users.noreply.github.com"
+            # timings/ carries timings/noise/ (M7c) beside unit/ and scripts/.
             git add README.md timings/
             git commit -m "docs(heart): daily board block + timing record [skip ci]"
           fi

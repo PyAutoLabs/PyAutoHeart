@@ -12,7 +12,10 @@
 # writes the two LEGACY summaries the board's "Unit-test timing" and "Import
 # timing" sections already read ($HEART_STATE_DIR/unit_test_timing.json and
 # import_time.json) — the same files the dev-box checks write, so those rows
-# come alive without either section changing shape.
+# come alive without either section changing shape. The same downloads also
+# feed the CLI-noise slice (heart/checks/cli_noise.py, M7c): each leg's
+# cli_noise.json becomes $HEART_STATE_DIR/cli_noise/<name>.unit.json, and a
+# last pass folds those into $HEART_STATE_DIR/cli_noise.json.
 #
 # Only the `libraries` group is polled: a workspace runs no unit suite and
 # publishes no `unit-timings-<py>` artifact, and asking for one would manufacture
@@ -64,6 +67,11 @@ ingest_one_repo() {
       --name "$name" --group "$group" --owner "$owner" --ts "$ts" \
       --fetch-error "$fetch_error" \
       --out "$HEART_PER_REPO_DIR/$name.unit_timings.json"
+    # The noise slice (M7c) records the same failure: a repo we could not
+    # ask is listed as missing, never read as a quiet one.
+    PYTHONPATH="$HEART_HOME" python3 -m heart.checks.cli_noise \
+      --name "$name" --group "$group" --owner "$owner" --ts "$ts" \
+      --fetch-error "$fetch_error" --sidecar-dir "$HEART_STATE_DIR/cli_noise"
     return 0
   fi
   rm -f "$err"
@@ -99,6 +107,13 @@ ingest_one_repo() {
     --name "$name" --group "$group" --owner "$owner" --ts "$ts" \
     --listing "$listing" --downloads "$downloads" \
     --out "$HEART_PER_REPO_DIR/$name.unit_timings.json"
+
+  # The CLI-noise slice (M7c) reads each leg's cli_noise.json (M7a's plugin)
+  # out of the SAME downloads: no second listing, no second download.
+  PYTHONPATH="$HEART_HOME" python3 -m heart.checks.cli_noise \
+    --name "$name" --group "$group" --owner "$owner" --ts "$ts" \
+    --listing "$listing" --downloads "$downloads" \
+    --sidecar-dir "$HEART_STATE_DIR/cli_noise"
 
   rm -rf "$downloads"
   rm -f "$listing"
@@ -150,6 +165,14 @@ check_unit_timings_all() {
     --record-dir "$HEART_HOME/timings" \
     --out "$HEART_STATE_DIR/unit_timings.json"
   [[ -n "$prev" ]] && rm -f "$prev"
+
+  # After its own aggregate: fold every noise sidecar (the libraries' unit
+  # legs, plus any smoke leg smoke_timings.sh found a cli_noise.json in) into
+  # $HEART_STATE_DIR/cli_noise.json. heart.timings appends its history.
+  PYTHONPATH="$HEART_HOME" python3 -m heart.checks.cli_noise \
+    --aggregate --ts "$(date -Iseconds)" \
+    --sidecar-dir "$HEART_STATE_DIR/cli_noise" \
+    --out "$HEART_STATE_DIR/cli_noise.json"
 
   heart_log OK "$(c_ok "unit_timings: done")"
 }

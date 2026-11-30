@@ -270,3 +270,39 @@ def test_the_token_push_sidecar_pushes_as_the_bot_app():
     _, steps, _, commit, _, _ = _push_wiring("token_push_check.yml", "Commit the sidecar")
     assert "for attempt in 1 2 3" in commit["run"]
     assert commit["if"] == "github.event_name != 'pull_request'"
+
+
+# --- the CLI-noise slice (M7c) -----------------------------------------------
+
+def test_unit_timings_reads_cli_noise_from_its_own_downloads():
+    """No second listing: the noise reader is handed unit_timings' listing and
+    downloads, per repo (a listing failure included), and the rollup is
+    folded after unit_timings' own aggregate."""
+    body = (CHECKS / "unit_timings.sh").read_text()
+    assert body.count('gh api "repos/') == 2   # the listing and the /zip, as before
+    per_repo = body.split("rm -rf \"$downloads\"")[0]
+    assert "python3 -m heart.checks.cli_noise" in per_repo
+    assert '--listing "$listing" --downloads "$downloads"' in per_repo
+    assert '--fetch-error "$fetch_error" --sidecar-dir' in body
+    tail = body.split("check_unit_timings_all()")[1]
+    assert tail.index("heart.checks.unit_timings") < tail.index("heart.checks.cli_noise")
+    assert '--out "$HEART_STATE_DIR/cli_noise.json"' in tail
+
+
+def test_smoke_timings_reads_cli_noise_without_a_new_listing_call():
+    body = (CHECKS / "smoke_timings.sh").read_text()
+    assert body.count('gh api "repos/') == 2
+    assert "heart.checks.cli_noise" in body and "--source smoke" in body
+
+
+def test_the_append_step_records_the_noise_history_and_the_commit_carries_it():
+    _, job = _job()
+    body = job["steps"][_step_index(job, "Append today's observations")]["run"]
+    assert '--cli-noise "$HEART_STATE_DIR/cli_noise.json"' in body
+    commit = job["steps"][_step_index(job, "timing record (own repo only")]["run"]
+    assert "git add README.md timings/" in commit and "timings/noise/" in commit
+
+
+def test_the_snapshot_folds_in_the_cli_noise_rollup():
+    state_py = (Path(__file__).resolve().parent.parent / "heart" / "state.py").read_text()
+    assert '"cli_noise": _read_json_or_default(HEART_STATE_DIR / "cli_noise.json", {})' in state_py
