@@ -12,8 +12,8 @@ must be ONE key, or every dependency bump looks like a new noise source and the
 fixed one never looks fixed. So the message is normalised: first line only,
 absolute paths to their basename, hex addresses to ``<addr>``, hex
 identifiers and UUIDs (autofit's 32-hex search identifiers among them) to
-``<hash>``, compact and ISO timestamps to ``<ts>``, versions to ``<v>`` and
-other numbers to ``<n>``, long quoted values to ``<str>``,
+``<hash>``, compact and ISO timestamps to ``<ts>``, versions (local and dev
+suffixes included) to ``<v>`` and other numbers (exponents included) to ``<n>``, long quoted values to ``<str>``,
 whitespace collapsed, and the result cut at a word near 120 characters.
 
 STDLIB ONLY, and import-free of the rest of ``heart``: the library CI does not
@@ -68,12 +68,31 @@ _TS_RE = re.compile(
     r"|\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)"
     r"(?![0-9A-Za-z])"
 )
-# A version: v-prefixed (v1.2) or three-plus dotted parts (0.4.30, 1.26.4rc1).
+# A version: v-prefixed (v1.2), three-plus dotted parts (0.4.30, 1.26.4rc1),
+# or two parts that carry a NUMBERED pre/dev/post segment (0.1.dev123, 1.2rc1)
+# or a local suffix. Any pre/dev/post segments (with or without a dot) and a
+# PEP 440 local suffix are part of the version: a setuptools-scm build names a
+# new commit on every run, and ``0.1.dev123+gabc1234d`` must be the same
+# ``<v>`` as the next one.
+#
+# A local suffix is accepted only when it looks like one: its first segment is
+# a hash (``<hash>``, already replaced), a ``g<hex>`` commit, a ``d<date>``, or
+# letters followed by a digit (``cu118``); later segments may also be plain
+# digits. So ``1.0+inf``, ``1.0+nan``, ``0.5+1j`` and ``1.2+cpu`` stay numbers
+# (``<n>+cpu`` is just as version-stable), and ``1.5b of memory`` is not a beta.
+_PRE = r"\.?(?:a|b|rc|dev|post)\d*"
+_PRE_NUMBERED = r"\.?(?:a|b|rc|dev|post)\d+"
+_LOCAL_SEG = r"(?:<hash>|g[0-9a-f]{7,}|d\d{8}|[A-Za-z]+\d[0-9A-Za-z]*)"
+_LOCAL = (r"\+" + _LOCAL_SEG + r"(?:\.(?:" + _LOCAL_SEG + r"|\d+))*"
+          r"(?![0-9A-Za-z])")
 _VERSION_RE = re.compile(
-    r"(?<![\w.])(?:v\d+(?:\.\d+)+|\d+(?:\.\d+){2,})"
-    r"(?:(?:a|b|rc|dev|post)\d*)?(?!\w)(?!\.\d)"
+    r"(?<![\w.])(?:v\d+(?:\.\d+)+|\d+(?:\.\d+){2,}"
+    r"|\d+\.\d+(?=" + _PRE_NUMBERED + r"(?![A-Za-z])|" + _LOCAL + r"))"
+    r"(?:" + _PRE + r")*(?:" + _LOCAL + r")?(?![\w>])(?!\.\d)"
 )
-_NUMBER_RE = re.compile(r"(?<![\w.<])\d+(?:\.\d+)?(?!\d)")
+# A number, with an optional exponent, so ``1.2e-05``, ``3e10`` and ``1e-3``
+# are all one ``<n>`` (not ``<n>e-<n>`` against ``<n>e10``).
+_NUMBER_RE = re.compile(r"(?<![\w.<])\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?!\d)")
 _QUOTED_RE = re.compile(
     r"'[^'\n]{%d,}'|\"[^\"\n]{%d,}\"" % (_LONG_QUOTE + 1, _LONG_QUOTE + 1)
 )

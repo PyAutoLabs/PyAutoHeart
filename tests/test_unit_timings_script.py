@@ -130,3 +130,38 @@ def test_a_failed_listing_fetch_is_recorded_not_silently_quiet(env, tmp_path):
     assert _ingest(env).returncode == 0
     side = _sidecar(env)
     assert "502" in side["error"] and side["legs"] == []
+
+
+def test_the_noise_sidecar_is_read_from_the_same_downloads(env, tmp_path):
+    """M7c: each leg's cli_noise.json rides the unit-timings zip; the 403 leg
+    is a missing leg with its reason, never a quiet one."""
+    noise = {"schema": "cli_noise/1", "repo": REPO, "python": "3.12",
+             "at": "2026-09-01T10:00:00Z",
+             "records": [{"key": "old", "warncls": "UserWarning", "module": "pkg_a.m",
+                          "msg": "hi", "raw_example": "hi 0.1.dev3+gabc1234d",
+                          "count": 2, "first_nodeid": "t::x", "kind": "warning"}]}
+    (tmp_path / "cli_noise.json").write_text(json.dumps(noise))
+    unzip = (tmp_path / "bin" / "unzip").read_text()
+    (tmp_path / "bin" / "unzip").write_text(unzip.replace(
+        'cp "%s/import_time.json"' % tmp_path,
+        'cp "%s/cli_noise.json" "$dest/cli_noise.json"\ncp "%s/import_time.json"'
+        % (tmp_path, tmp_path)))
+    assert _ingest(env).returncode == 0
+    side = json.loads((Path(env["HEART_STATE_DIR"]) / "cli_noise" / f"{REPO}.unit.json")
+                      .read_text())
+    legs = {leg["python"]: leg for leg in side["legs"]}
+    assert legs["3.12"]["found"] is True and legs["3.12"]["records"][0]["count"] == 2
+    assert "403" in legs["3.13"]["error"] and legs["3.13"]["records"] is None
+    # Not under per-repo/: that folder is folded into board.json's evidence.
+    assert not (Path(env["HEART_STATE_DIR"]) / "per-repo" / f"{REPO}.cli_noise.json").exists()
+
+
+def test_a_failed_listing_fetch_writes_a_missing_noise_sidecar(env, tmp_path):
+    write_stub(tmp_path / "bin", "gh", """
+        echo "gh: HTTP 502" >&2
+        exit 1
+    """)
+    assert _ingest(env).returncode == 0
+    side = json.loads((Path(env["HEART_STATE_DIR"]) / "cli_noise" / f"{REPO}.unit.json")
+                      .read_text())
+    assert "502" in side["error"] and side["legs"] == []

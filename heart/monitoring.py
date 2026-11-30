@@ -201,10 +201,11 @@ def assess(board, snapshot, *, devbox=None, now=None, repos=None, families=None)
                 na_reason="Permanent exclusion by design" if value.get("marker") == "permanent" else None)
         for key, rows in value.items():
             # `budget`/`budgets` (heart/budgets.py) are advisory and owned by
-            # M3b's Brain keys: never read here as a finding.
+            # M3b's Brain keys: never read here as a finding. So is `noise`
+            # (M7c's CLI-noise block, M7d's Brain input).
             if key in {"history", "spark", "thresholds", "evidence", "action", "commit_shas",
                        "budget", "budgets", "budget_carried",
-                       "budget_prev_over"}:
+                       "budget_prev_over", "noise"}:
                 continue
             if key in {"red", "yellow", "events", "errors", "findings", "failures", "problems",
                        "orphans", "orphaned", "missing", "dirty", "canonical_dirty", "packages_unavailable", "repos_unavailable",

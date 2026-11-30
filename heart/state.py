@@ -119,6 +119,10 @@ def aggregate() -> dict[str, Any]:
         # artifacts. The same check also writes the two legacy summaries read
         # above as `import_time` and `unit_test_timing`.
         "unit_timings": _read_json_or_default(HEART_STATE_DIR / "unit_timings.json", {}),
+        # The libraries' CLI noise (M7c, heart/checks/cli_noise.py): Heart
+        # re-keyed, legs merged, coverage explicit. Advisory: the board's
+        # `performance.noise` block is built from it, never a Section.
+        "cli_noise": _read_json_or_default(HEART_STATE_DIR / "cli_noise.json", {}),
         # The census of the COMMITTED timing record (timings/), written by
         # `heart.timings append` in the daily cloud job. A snapshot taken
         # before the record existed simply has no key, and the board renders

@@ -97,6 +97,14 @@ ingest_one_repo() {
     --listing "$listing" --downloads "$downloads" \
     --out "$HEART_PER_REPO_DIR/$name.smoke_timings.json"
 
+  # CLI noise (M7c): a smoke leg's cli_noise.json, when one rides the
+  # artifact (none does until M7b), joins the libraries' noise block. Read from
+  # the SAME downloads; nothing is written when no leg carries the file.
+  PYTHONPATH="$HEART_HOME" python3 -m heart.checks.cli_noise \
+    --source smoke --name "$name" --group "$group" --owner "$owner" --ts "$ts" \
+    --listing "$listing" --downloads "$downloads" \
+    --sidecar-dir "$HEART_STATE_DIR/cli_noise"
+
   rm -rf "$downloads"
   rm -f "$listing"
 }
