@@ -35,6 +35,31 @@ PYAUTO_DISABLE_JAX=0            # JAX ON so we catch JAX-specific noise
 - **`pytest`:** skip workspace scripts
 - **`scripts`:** skip pytest
 
+### 1b. Read the board baseline
+
+The baseline is the published Heart board's `performance.noise` block (M7c), which CI rebuilds from every library's `cli_noise.json`. The URL is `heart.dashboard.PAGES_URL` + `board.json`, overridable with `HEART_PREV_BOARD_URL`, as `heart/checks/smoke_timings.sh` resolves it:
+
+```bash
+url="${HEART_PREV_BOARD_URL:-$(PYTHONPATH=<PyAutoHeart> python3 -c \
+  "from heart.dashboard import PAGES_URL; print(PAGES_URL.rstrip('/') + '/board.json')")}"
+curl -fsS --max-time 30 "$url" | python3 -c '
+import json, sys
+try: n = json.load(sys.stdin).get("performance", {}).get("noise")
+except ValueError: sys.exit("board unreachable (no JSON fetched)")
+if not isinstance(n, dict): sys.exit("board has no performance.noise block")
+cov = n.get("coverage", {})
+print("observed_at", n.get("observed_at"), "totals", n.get("totals"))
+for r in n.get("rows", []):
+    print("ROW", r["repo"], r.get("origin"), r.get("count"), r.get("warncls"), r.get("module"), r.get("msg"))
+for m in cov.get("repos_missing", []): print("NOT COVERED", m["repo"], "-", m.get("reason"))
+for e in cov.get("errors", []): print("PLUGIN ERROR", e)'
+```
+
+- Each `rows` entry (top `top_n` keys per repo, keyed by `key`) is a known noise source; `repos` gives each repo's totals and run links.
+- A repo in `coverage.repos_missing` is **not covered**: no data was read for it. Report it as "not covered" with its reason, **never as clean**. The same goes for `coverage.errors` (the recorder itself failed).
+- **If the board is unreachable or has no `performance.noise` block**, say so in the report ("board baseline unavailable: <reason> — fell back to a local run") and use the local audit below as the only source, diffing against `/tmp/cli_noise_baseline.txt` if it exists.
+- The board covers library pytest runs only. Steps 2 and 3 still run locally to cover what the board does not, and to confirm board rows still reproduce.
+
 ### 2. Pytest noise audit
 
 For each library repo (PyAutoNerves, PyAutoFit, PyAutoArray, PyAutoGalaxy, PyAutoLens):
@@ -110,15 +135,17 @@ Noise sources found: N
 | 2 | ORM warning    | autofit/database/model/fit.py   | relationship will copy column    | PyAutoFit  | add overlaps param     |
 | ...                                                                                                                         |
 
-New since last audit: M
-Previously seen: K
+Baseline: board performance.noise observed <observed_at>   (or: board unavailable — local fallback)
+New since baseline: M
+Already on the board: K
+Not covered (no data — NOT clean): <repo: reason>, ...
 ```
 
-If this is a follow-up audit (previous results exist in `/tmp/cli_noise_baseline.txt`), diff against the baseline and highlight new entries.
+Diff the local findings against the board rows (match on repo + warning class + module + message) and highlight new entries. Every `repos_missing` repo goes on the "Not covered" line, never in the clean count.
 
-### 6. Save baseline
+### 6. Save a local fallback baseline
 
-Save the current findings to `/tmp/cli_noise_baseline.txt` so future runs can detect regressions:
+The board is the durable baseline; nothing needs saving for it. Only for the fallback path, save the current findings to `/tmp/cli_noise_baseline.txt` so a later run with no board access can still diff:
 
 ```bash
 # Format: category|source|message_hash|repo
