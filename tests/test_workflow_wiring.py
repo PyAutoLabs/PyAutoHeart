@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 from heart.checks.test_run import VALIDATION_WORKFLOW
@@ -381,6 +382,51 @@ def test_the_guard_is_a_quiet_no_op_on_a_clean_checkout(tmp_path):
     (other / "a__script.json").write_text("{}")
     res = _run_discard(step, tmp_path, env={"WORKSPACE_DIR": "elsewhere"})
     assert res.returncode == 0 and not (other / "a__script.json").exists()
+
+
+_DISCARD_CALLERS = (
+    ("workspace-validation.yml", "run_scripts"),
+    ("workspace-validation.yml", "run_notebooks"),
+    ("smoke-tests.yml", "smoke"),
+    ("no-run-retime.yml", "retime"),
+)
+
+
+@pytest.mark.parametrize("workflow,job", _DISCARD_CALLERS)
+def test_every_guard_discards_committed_noise_and_retime_sidecars(tmp_path, workflow, job):
+    """PyAutoHeart#389: the noise recorder's cli_noise.json (M7a/M7b) and
+    no-run-retime's retime_skips.json are results of a run, so a copy that
+    arrived from git must go too. ``cli_noise.read_leg`` takes the first
+    match in an artifact, so a stale committed copy would otherwise be read
+    as this run's noise. Every caller of the guard carries the same list."""
+    steps = _job_steps(workflow, job)
+    step = steps[_index(steps, DISCARD_STEP)]
+    results = tmp_path / "workspace" / "test-results"
+    (results / "sub").mkdir(parents=True)
+    planted = [results / "cli_noise.json", results / "retime_skips.json",
+               results / "sub" / "cli_noise.json"]
+    for f in planted:
+        f.write_text('{"schema": "stale"}')
+    sidecar = results / "cache_state.json"
+    sidecar.write_text("{}")
+
+    res = _run_discard(step, tmp_path)
+
+    assert res.returncode == 0, res.stderr
+    for gone in planted:
+        assert not gone.exists(), (workflow, job, gone)
+    assert sidecar.exists()
+    warnings = [l for l in res.stdout.splitlines() if l.startswith("::warning")]
+    assert len(warnings) == len(planted), res.stdout
+    assert any("cli_noise.json" in w for w in warnings)
+    assert any("retime_skips.json" in w for w in warnings)
+
+
+def test_all_discard_guards_are_byte_identical():
+    """One pattern list: a fix lands in every caller or in none."""
+    runs = {(w, j): _job_steps(w, j)[_index(_job_steps(w, j), DISCARD_STEP)]["run"]
+            for w, j in _DISCARD_CALLERS}
+    assert len(set(runs.values())) == 1, sorted(runs)
 
 
 def test_no_eigen_workaround_and_release_leg_leaves_xla_flags_untouched(tmp_path):

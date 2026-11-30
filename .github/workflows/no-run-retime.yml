@@ -111,8 +111,11 @@ jobs:
         # reports into test-results/; anything already there arrived from git
         # and is not evidence about this run, so it goes — loudly, one
         # ::warning:: per file, so a leaking repo is visible in the run log
-        # rather than silently laundered. cache_state.json is kept: it is this
-        # run's sidecar (written by the cache steps), not a result. The shell
+        # rather than silently laundered. cli_noise.json (the noise recorder's)
+        # and retime_skips.json (no-run-retime's) are results too: a committed
+        # copy would be read first or merged as this run's. cache_state.json
+        # is kept: it is this run's sidecar (written by the cache steps), not
+        # a result. The shell
         # is self-contained (no `${{ }}`) so tests/test_workflow_wiring.py can
         # execute it verbatim against a planted stale file.
         shell: bash
@@ -128,7 +131,8 @@ jobs:
           done < <(
             { [ -d "$ws/test-results" ] && find "$ws/test-results" -type f \
                 \( -name '*__script.json' -o -name '*__script.md' \
-                   -o -name 'smoke_timings.json' -o -name 'report.json' \) \
+                   -o -name 'smoke_timings.json' -o -name 'report.json' \
+                   -o -name 'cli_noise.json' -o -name 'retime_skips.json' \) \
                 ! -name 'cache_state.json'; } ;
             find "$ws" -path "$ws/.git" -prune -o -path "$ws/test-results" -prune \
                 -o -type f -name 'smoke_timings.json' -print
