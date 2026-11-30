@@ -302,3 +302,39 @@ def test_html_panel_renders_with_origin_badges_and_coverage(tmp_path):
     plain = dashboard.build_board(make_snapshot(), make_verdict(), now=FRESH_NOW)
     assert 'id="check-cli_noise"' not in dashboard._render_html(plain)
     assert "noise" not in (plain.performance or {})
+
+
+def test_a_full_read_supersedes_a_partial_read_of_the_same_run(tmp_path):
+    """One leg 403'd on day 1; day 2 reads both legs of the SAME run. The full
+    line lands (no false dip left standing); a later partial read does not."""
+    rec = _record("Data has no positive values", 3)
+    full_legs = [
+        {"artifact": _art(1, "3.12"), "dir": _leg_dir(tmp_path, "p1", [rec]), "error": ""},
+        {"artifact": _art(2, "3.13"), "dir": _leg_dir(tmp_path, "p2", [rec], python="3.13"),
+         "error": ""}]
+    partial = cn.aggregate([_side("RepoA", [full_legs[0], dict(
+        full_legs[1], dir=None, error="gh: HTTP 403")])], TS)
+    full = cn.aggregate([_side("RepoA", full_legs)], TS)
+    path = tmp_path / "noise" / "RepoA.jsonl"
+    day1 = timings.noise_lines_from_rollup(partial, "2026-06-01")["RepoA"]
+    day2 = timings.noise_lines_from_rollup(full, "2026-06-02")["RepoA"]
+    assert day1["run_ids"] == day2["run_ids"] == ["7"]
+    assert timings.append_noise(path, day1) is True
+    assert timings.append_noise(path, day2) is True
+    assert timings.append_noise(path, day1) is False
+    lines, _ = timings.read_jsonl(path)
+    assert [l["legs"] for l in lines] == [["unit/3.12"], ["unit/3.12", "unit/3.13"]]
+    assert lines[-1]["totals"]["records"] == 6
+
+
+def test_the_noise_panel_escapes_a_script_tag_in_a_message(tmp_path):
+    rec = _record("bad <script>alert(1)</script> value", 2)
+    roll = cn.aggregate([_side("RepoA", [{"artifact": _art(1, "3.12"),
+                                          "dir": _leg_dir(tmp_path, "x", [rec]),
+                                          "error": ""}])], TS)
+    html = dashboard._render_html(dashboard.build_board(
+        make_snapshot(cli_noise=roll), make_verdict(), now=FRESH_NOW))
+    panel = html[html.index('id="check-cli_noise"'):]
+    panel = panel[:panel.index('<div class="row-actions">')]
+    assert "<script>" not in panel
+    assert "&lt;script&gt;alert(&lt;n&gt;)&lt;/script&gt;" in panel

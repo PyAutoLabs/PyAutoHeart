@@ -82,7 +82,12 @@ def test_normalise_goldens(raw, want):
     ("autofit 0.1.dev123+gabc1234d loaded", "autofit <v> loaded"),
     ("pkg 0.1.dev124+gdef5678a.d20261130 ok", "pkg <v> ok"),
     ("pkg 2026.6.1.1.dev100 here", "pkg <v> here"),
-    ("built 1.0.0+local.7 and 1.2+cpu", "built <v> and <v>"),
+    ("torch 2.1.0+cu118 and 1.2+cu118", "torch <v> and <v>"),
+    # A `+word` with no digit is not a local version (review nit): stable anyway.
+    ("built 1.0.0+local.7 and 1.2+cpu", "built <v>+local.7 and <n>+cpu"),
+    ("got 1.0+inf, 1.0+nan and 0.5+1j", "got <n>+inf, <n>+nan and <n>+<n>j"),
+    ("used 1.5b of memory", "used <n>b of memory"),
+    ("release 1.2rc1 out", "release <v> out"),
     ("tol 1.2e-05", "tol <n>"),
     ("tol 3e10", "tol <n>"),
     ("lr=1E+3 then 2.5e-3", "lr=<n> then <n>"),
@@ -95,6 +100,12 @@ def test_local_versions_and_exponents_do_not_split_keys():
     a = noise_key("R", "UserWarning", "m", "pkg 0.1.dev123+gabc1234d tol 1.2e-05")
     b = noise_key("R", "UserWarning", "m", "pkg 0.1.dev124+gdef5678a tol 3e10")
     assert a == b == "noise:R:UserWarning:m:pkg <v> tol <n>"
+
+
+def test_inf_nan_and_complex_values_are_not_one_version_key():
+    keys = {noise_key("R", "RuntimeWarning", "m", f"value {v} seen")
+            for v in ("1.0+inf", "1.0+nan", "0.5+1j")}
+    assert len(keys) == 3
 
 
 def test_long_messages_are_cut_at_a_word():

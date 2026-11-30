@@ -69,16 +69,25 @@ _TS_RE = re.compile(
     r"(?![0-9A-Za-z])"
 )
 # A version: v-prefixed (v1.2), three-plus dotted parts (0.4.30, 1.26.4rc1),
-# or two parts that carry a pre/dev/post or local segment (0.1.dev123). Any
-# pre/dev/post segments (with or without a dot) and a PEP 440 local suffix
-# (``+gabc1234d``, ``+local.7``, or one the hash rule already made ``+<hash>``)
-# are part of the version: a setuptools-scm build names a new commit on every
-# run, and ``0.1.dev123+gabc1234d`` must be the same ``<v>`` as the next one.
+# or two parts that carry a NUMBERED pre/dev/post segment (0.1.dev123, 1.2rc1)
+# or a local suffix. Any pre/dev/post segments (with or without a dot) and a
+# PEP 440 local suffix are part of the version: a setuptools-scm build names a
+# new commit on every run, and ``0.1.dev123+gabc1234d`` must be the same
+# ``<v>`` as the next one.
+#
+# A local suffix is accepted only when it looks like one: its first segment is
+# a hash (``<hash>``, already replaced), a ``g<hex>`` commit, a ``d<date>``, or
+# letters followed by a digit (``cu118``); later segments may also be plain
+# digits. So ``1.0+inf``, ``1.0+nan``, ``0.5+1j`` and ``1.2+cpu`` stay numbers
+# (``<n>+cpu`` is just as version-stable), and ``1.5b of memory`` is not a beta.
 _PRE = r"\.?(?:a|b|rc|dev|post)\d*"
-_LOCAL = r"\+(?:<hash>|[0-9A-Za-z]+)(?:\.(?:<hash>|[0-9A-Za-z]+))*"
+_PRE_NUMBERED = r"\.?(?:a|b|rc|dev|post)\d+"
+_LOCAL_SEG = r"(?:<hash>|g[0-9a-f]{7,}|d\d{8}|[A-Za-z]+\d[0-9A-Za-z]*)"
+_LOCAL = (r"\+" + _LOCAL_SEG + r"(?:\.(?:" + _LOCAL_SEG + r"|\d+))*"
+          r"(?![0-9A-Za-z])")
 _VERSION_RE = re.compile(
     r"(?<![\w.])(?:v\d+(?:\.\d+)+|\d+(?:\.\d+){2,}"
-    r"|\d+\.\d+(?=" + _PRE + r"(?![A-Za-z])|" + _LOCAL + r"))"
+    r"|\d+\.\d+(?=" + _PRE_NUMBERED + r"(?![A-Za-z])|" + _LOCAL + r"))"
     r"(?:" + _PRE + r")*(?:" + _LOCAL + r")?(?![\w>])(?!\.\d)"
 )
 # A number, with an optional exponent, so ``1.2e-05``, ``3e10`` and ``1e-3``

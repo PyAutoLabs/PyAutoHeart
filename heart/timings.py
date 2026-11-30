@@ -1053,18 +1053,27 @@ def noise_lines_from_rollup(rollup: Any, today: str) -> dict[str, dict[str, Any]
 def append_noise(path: Path | str, line: dict[str, Any] | None) -> bool:
     """Append one noise line unless it adds nothing. Returns whether it landed.
 
-    Skipped when that run is already recorded (keyed by the run ids of the
-    legs read, never by the day: a quiet week hands the daily job the same
-    main run seven times), and skipped when its ``keys`` map and ``totals``
-    are identical to the repo's previous line: a new run with unchanged noise
-    is not worth a committed line.
+    Identity is the run (its legs' run ids) AND the legs read. The same run
+    re-read on a quiet day is not a second observation, but a run first
+    recorded from a partial read (one leg's download 403'd) is superseded by a
+    later read with more legs: that line is appended, and the newest line for
+    a run is the one that counts. A read covering no more legs than one
+    already recorded for that run is skipped, so a later partial read never
+    records a false dip. Never by the day: a quiet week hands the daily job
+    the same main run seven times.
+
+    Also skipped when its ``keys`` map and ``totals`` equal the repo's
+    previous line: a new run with unchanged noise adds nothing.
     """
     if not isinstance(line, dict) or not line.get("run_ids"):
         return False
-    key = tuple(str(r) for r in line["run_ids"])
+    run = tuple(str(r) for r in line["run_ids"])
+    legs = {str(l) for l in line.get("legs") or []}
     existing, _ = read_jsonl(path)
-    if any(tuple(str(r) for r in (rec.get("run_ids") or [])) == key for rec in existing):
-        return False
+    for rec in existing:
+        if (tuple(str(r) for r in (rec.get("run_ids") or [])) == run
+                and legs <= {str(l) for l in rec.get("legs") or []}):
+            return False
     if existing and (existing[-1].get("keys") == line.get("keys")
                      and existing[-1].get("totals") == line.get("totals")):
         return False
