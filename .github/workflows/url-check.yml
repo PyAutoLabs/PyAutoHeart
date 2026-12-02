@@ -94,7 +94,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --search '"[url-check]"' --state open --json number --jq '.[0].number // empty')
+          # Match the tracking issue by its exact title prefix. A free-text search for
+          # "[url-check]" drops the brackets and also matches issue bodies, so it could
+          # pick up (and the close step below close) unrelated issues (#392).
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --search 'in:title "url-check"' --state open -L 100 --json number,title \
+            --jq '[.[] | select(.title | startswith("[url-check]"))][0].number // empty')
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file /tmp/url_body.md
           else
@@ -112,6 +116,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for n in $(gh issue list --repo "$GITHUB_REPOSITORY" --search '"[url-check]"' --state open --json number --jq '.[].number'); do
+          # Only issues titled "[url-check] …" (see the open/update step above).
+          for n in $(gh issue list --repo "$GITHUB_REPOSITORY" --search 'in:title "url-check"' --state open -L 100 --json number,title \
+              --jq '.[] | select(.title | startswith("[url-check]")) | .number'); do
             gh issue close "$n" --repo "$GITHUB_REPOSITORY" --comment "Central URL sweep is clean — closing automatically."
           done

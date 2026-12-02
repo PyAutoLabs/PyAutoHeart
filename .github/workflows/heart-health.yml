@@ -344,7 +344,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          existing=$(gh issue list --search '"[heart-health]"' --state open --json number --jq '.[0].number // empty')
+          # Match the tracking issue by its exact title prefix. A free-text search for
+          # "[heart-health]" drops the brackets and also matches issue bodies, so it
+          # picked up (and the close step below closed) unrelated issues (#392).
+          existing=$(gh issue list --search 'in:title "heart-health"' --state open -L 100 --json number,title \
+            --jq '[.[] | select(.title | startswith("[heart-health]"))][0].number // empty')
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body-file /tmp/heart_health_body.md
           else
@@ -362,7 +366,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          for n in $(gh issue list --search '"[heart-health]"' --state open --json number --jq '.[].number'); do
+          # Only issues titled "[heart-health] …" (see the open/update step above).
+          for n in $(gh issue list --search 'in:title "heart-health"' --state open -L 100 --json number,title \
+              --jq '.[] | select(.title | startswith("[heart-health]")) | .number'); do
             gh issue close "$n" --comment "Cloud health checks are green — closing automatically."
           done
 
