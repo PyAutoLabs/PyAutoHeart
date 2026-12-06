@@ -29,6 +29,11 @@ permanent, unfixable ORPHAN. Only *discovery* is filtered — an explicit claim 
 a dotted path is still honoured, which is why ``.codex-worktrees`` claims keep
 working.
 
+``main()`` also records ``mind_checkout_lag`` (``heart/checks/mind_checkout_lag.py``):
+dirty files in the shared Mind checkout whose change is already on origin/main,
+with how far behind the checkout is. Report-only — a line in the output and a
+detail on the board row; it never moves the drift colour.
+
 Monitoring-only: surfaced on the dashboard/status, never a readiness reason.
 ``worktree_drift.sh`` is a thin shim over this module for tick.sh.
 """
@@ -58,6 +63,7 @@ PYAUTO_ROOT = _workspace.canonical_root()
 PYAUTO_WT_ROOT = _workspace.wt_root()
 ACTIVE_MD = _workspace.repo_path(PYAUTO_ROOT, "PyAutoMind") / "active.md"
 PARKED_MD = _workspace.repo_path(PYAUTO_ROOT, "PyAutoMind") / "parked.md"
+MIND_REPO = _workspace.repo_path(PYAUTO_ROOT, "PyAutoMind")
 HEART_STATE_DIR = Path(os.environ.get("HEART_STATE_DIR") or Path.home() / ".pyauto-heart")
 
 
@@ -188,6 +194,9 @@ def main(argv: list[str] | None = None) -> int:
 
     sys.path.insert(0, str(HEART_HOME))
     from heart import state
+    from heart.checks import mind_checkout_lag
+
+    result["mind_checkout_lag"] = mind_checkout_lag.scan(MIND_REPO)
 
     import datetime as observation_time
     result["ts"] = observation_time.datetime.now(observation_time.timezone.utc).isoformat()
@@ -214,6 +223,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         glyph, label = glyph_ok(), c_ok("no drift")
     print(f"{glyph} {c_info('worktrees')} {label}")
+    # Report-only: printed beside the drift line, never folded into its colour.
+    for line in mind_checkout_lag.describe(result["mind_checkout_lag"]):
+        print(f"  {c_warn(line)}")
     return 0
 
 

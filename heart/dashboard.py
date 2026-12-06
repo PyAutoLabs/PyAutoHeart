@@ -55,6 +55,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Sequence
 
 from heart import _workspace, validate, timing_display
+from heart.checks import mind_checkout_lag
 from heart.checks.test_run import counts_measured as tr_counts_measured
 from heart.heart_color import (
     c_bold, c_dim, c_fail, c_info, c_meta, c_ok, c_warn,
@@ -813,6 +814,9 @@ def build_board(
                                                "preserve user edits and obtain approval before cleanup."}})
             # Local details are uncapped; publication still scrubs private paths.
             details = [f"{e['subject']}: {e['reason']}" for e in entries]
+            # Report-only: a lagging shared Mind checkout is a detail line, never
+            # an entry or a status change (shift-reliability phase 2).
+            details += mind_checkout_lag.describe(wt.get("mind_checkout_lag"))
             sections.append(Section("worktree_drift", "Worktree drift", st, summary,
                                     details, action=action, entries=entries))
 

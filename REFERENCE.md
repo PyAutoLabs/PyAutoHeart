@@ -83,7 +83,14 @@ back to grey after 48 h (`DEVBOX_FRESH_SECONDS`).
   library's latest conclusion is not `success`.
 - **open_prs** (`checks/open_prs.sh`) — open PR count + max age. YELLOW at `>= 7d`.
 - **worktree_drift** (`checks/worktree_drift.sh`) — `PyAutoLabs-wt/` dirs vs
-  PyAutoMind `active.md` (orphan / missing / dirty). Monitoring.
+  PyAutoMind `active.md` (orphan / missing / dirty). Monitoring. Also reports
+  **mind_checkout_lag** (`checks/mind_checkout_lag.py`): a dirty file in the
+  shared PyAutoMind checkout whose change is already on `origin/main`
+  (identical, or a clean three-way merge of the edit into it changes nothing),
+  with how many commits
+  the checkout is behind. Report-only and read-only: it reads the `origin/main`
+  ref `repo_state` fetched earlier in the tick, never fetches or touches the
+  checkout itself, and shows as a detail line without moving any colour.
 - **script_timing** (`checks/script_timing.py`) — per-script duration vs rolling
   baseline (`>1.5x` slow, `>3x` regression). YELLOW.
 - **test_run** (`checks/test_run.py`) — reads the workspace-validation verdict.
