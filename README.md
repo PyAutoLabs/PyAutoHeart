@@ -26,7 +26,7 @@ copy → paste, on a laptop or a phone.
 <!-- The line below is auto-updated by .github/workflows/heart-health.yml (everything -->
 <!-- between the heart:begin/heart:end markers is replaced with the rendered strip). -->
 <!-- heart:begin -->
-🟡 Monitoring 33/100 · release **YELLOW** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
+🟡 Monitoring 30/100 · release **YELLOW** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
 
 **Warnings:** [PyAutoFit](https://github.com/PyAutoLabs/PyAutoFit): open PR 10d old; [PyAutoGalaxy](https://github.com/PyAutoLabs/PyAutoGalaxy): open PR 10d old; [PyAutoLens](https://github.com/PyAutoLabs/PyAutoLens): open PR 10d old
 <!-- heart:end -->
