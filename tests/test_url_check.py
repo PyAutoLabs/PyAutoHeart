@@ -48,6 +48,7 @@ def test_release_branch_ref_fails(tmp_path):
     result = run(tmp_path)
     assert result.returncode == 1
     assert "/blob/release/" in result.stdout
+    assert "use /blob/latest-release/" in result.stdout
 
 
 def test_unscanned_extensions_ignored(tmp_path):
@@ -87,7 +88,7 @@ def test_blob_main_colab_url_fails(tmp_path):
     )
     result = run(tmp_path)
     assert result.returncode == 1
-    assert "release bumper skips main" in result.stdout
+    assert "use /blob/latest-release/" in result.stdout
 
 
 def test_blob_main_non_notebook_repo_passes(tmp_path):
@@ -120,6 +121,17 @@ def test_howto_chapter_colab_url_passes(tmp_path):
 def test_workspace_non_chapter_notebook_passes(tmp_path):
     (tmp_path / "README.md").write_text(
         "https://colab.research.google.com/github/PyAutoLabs/autolens_workspace/blob/2026.7.6.649/notebooks/imaging/start_here.ipynb"
+    )
+    result = run(tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_latest_release_colab_url_passes(tmp_path):
+    # Library docs link the workspace's latest-release branch, which the
+    # release moves to each new tag (PyAutoHands#350).
+    (tmp_path / "README.md").write_text(
+        "https://colab.research.google.com/github/PyAutoLabs/autolens_workspace/blob/latest-release/notebooks/multi_galaxy/start_here.ipynb\n"
+        "https://colab.research.google.com/github/PyAutoLabs/HowToLens/blob/latest-release/notebooks/chapter_1_introduction/tutorial_0_visualization.ipynb"
     )
     result = run(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
