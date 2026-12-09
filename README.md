@@ -26,7 +26,9 @@ copy → paste, on a laptop or a phone.
 <!-- The line below is auto-updated by .github/workflows/heart-health.yml (everything -->
 <!-- between the heart:begin/heart:end markers is replaced with the rendered strip). -->
 <!-- heart:begin -->
-🟢 Monitoring 37/100 · release **GREEN** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
+🟡 Monitoring 27/100 · release **YELLOW** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
+
+**Warnings:** [euclid_strong_lens_modeling_pipeline](https://github.com/PyAutoLabs/euclid_strong_lens_modeling_pipeline): open PR 7d old
 <!-- heart:end -->
 
 ## How PyAutoHeart works
