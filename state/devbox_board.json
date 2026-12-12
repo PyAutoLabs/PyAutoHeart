@@ -7,7 +7,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:32+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "HowToGalaxy": {
@@ -17,7 +17,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:32+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "HowToLens": {
@@ -27,7 +27,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:32+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoArray": {
@@ -37,7 +37,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:33+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoBrain": {
@@ -47,7 +47,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoCTI": {
@@ -57,7 +57,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:32+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoEars": {
@@ -67,7 +67,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoEyes": {
@@ -77,7 +77,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoFit": {
@@ -87,7 +87,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:32+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoGalaxy": {
@@ -97,7 +97,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:32+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoHands": {
@@ -107,17 +107,17 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoHeart": {
       "repo_state": {
         "ahead": 0,
-        "behind": 2,
+        "behind": 1,
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:32+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoInsight": {
@@ -127,7 +127,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoLens": {
@@ -137,7 +137,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoMemory": {
@@ -147,17 +147,17 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoMind": {
       "repo_state": {
         "ahead": 0,
-        "behind": 1,
+        "behind": 0,
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoNerves": {
@@ -167,7 +167,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:32+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "PyAutoPulse": {
@@ -177,7 +177,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "autocti_workspace": {
@@ -187,7 +187,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "autocti_workspace_test": {
@@ -197,7 +197,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "autofit_workspace": {
@@ -207,7 +207,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:32+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "autofit_workspace_developer": {
@@ -217,7 +217,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "autofit_workspace_test": {
@@ -227,7 +227,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "autogalaxy_workspace": {
@@ -237,7 +237,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:32+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "autogalaxy_workspace_test": {
@@ -247,7 +247,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "autolens_workspace": {
@@ -257,7 +257,7 @@
         "branch": "main",
         "dirty_files": 1,
         "dirty_real": 1,
-        "ts": "2026-12-12T20:03:32+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "autolens_workspace_developer": {
@@ -267,7 +267,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "autolens_workspace_test": {
@@ -277,7 +277,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:31+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     },
     "euclid_strong_lens_modeling_pipeline": {
@@ -287,7 +287,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T20:03:32+00:00"
+        "ts": "2026-12-12T20:55:33+00:00"
       }
     }
   },
@@ -2195,7 +2195,7 @@
           "family": "manifest_drift",
           "fresh": true,
           "id": "manifest_drift:coverage",
-          "observed_at": "2026-12-12T20:03:59.239479+00:00",
+          "observed_at": "2026-12-12T20:56:00.621441+00:00",
           "owner": "manifest_drift",
           "source": "snapshot.manifest_drift",
           "status": "green",
@@ -2203,7 +2203,7 @@
           "summary": "Repository manifest drift: green"
         }
       ],
-      "observed_at": "2026-12-12T20:03:59.239479+00:00",
+      "observed_at": "2026-12-12T20:56:00.621441+00:00",
       "state": "ok",
       "summary": "Repository manifest drift: green"
     },
@@ -2572,7 +2572,7 @@
           "family": "profiling_drift",
           "fresh": true,
           "id": "profiling_drift:coverage",
-          "observed_at": "2026-12-12T20:03:44.345356+00:00",
+          "observed_at": "2026-12-12T20:55:44.968005+00:00",
           "owner": "profiling_drift",
           "source": "snapshot.profiling_drift",
           "status": "green",
@@ -2580,7 +2580,7 @@
           "summary": "592 results clean"
         }
       ],
-      "observed_at": "2026-12-12T20:03:44.345356+00:00",
+      "observed_at": "2026-12-12T20:55:44.968005+00:00",
       "state": "ok",
       "summary": "592 results clean"
     },
@@ -2596,7 +2596,7 @@
           "family": "required_workflow_drift",
           "fresh": true,
           "id": "required_workflow_drift:coverage",
-          "observed_at": "2026-12-12T20:03:48.635131+00:00",
+          "observed_at": "2026-12-12T20:55:48.005290+00:00",
           "owner": "required_workflow_drift",
           "source": "snapshot.required_workflow_drift",
           "status": "green",
@@ -2604,7 +2604,7 @@
           "summary": "Required workflow coverage: green"
         }
       ],
-      "observed_at": "2026-12-12T20:03:48.635131+00:00",
+      "observed_at": "2026-12-12T20:55:48.005290+00:00",
       "state": "ok",
       "summary": "Required workflow coverage: green"
     },
@@ -48230,7 +48230,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:HowToFit:",
-          "observed_at": "2026-12-12T20:03:47.379949+00:00",
+          "observed_at": "2026-12-12T20:55:46.731800+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/3",
           "status": "green",
@@ -48252,7 +48252,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:HowToGalaxy:",
-          "observed_at": "2026-12-12T20:03:47.379949+00:00",
+          "observed_at": "2026-12-12T20:55:46.731800+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/4",
           "status": "green",
@@ -48274,7 +48274,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:HowToLens:",
-          "observed_at": "2026-12-12T20:03:47.379949+00:00",
+          "observed_at": "2026-12-12T20:55:46.731800+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/5",
           "status": "green",
@@ -48296,7 +48296,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:autofit_workspace:",
-          "observed_at": "2026-12-12T20:03:47.379949+00:00",
+          "observed_at": "2026-12-12T20:55:46.731800+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/0",
           "status": "green",
@@ -48318,7 +48318,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:autogalaxy_workspace:",
-          "observed_at": "2026-12-12T20:03:47.379949+00:00",
+          "observed_at": "2026-12-12T20:55:46.731800+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/1",
           "status": "green",
@@ -48340,7 +48340,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:autolens_workspace:",
-          "observed_at": "2026-12-12T20:03:47.379949+00:00",
+          "observed_at": "2026-12-12T20:55:46.731800+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/2",
           "status": "green",
@@ -48356,7 +48356,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:coverage",
-          "observed_at": "2026-12-12T20:03:47.379949+00:00",
+          "observed_at": "2026-12-12T20:55:46.731800+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew",
           "status": "green",
@@ -48378,7 +48378,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:euclid_strong_lens_modeling_pipeline:",
-          "observed_at": "2026-12-12T20:03:47.379949+00:00",
+          "observed_at": "2026-12-12T20:55:46.731800+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/6",
           "status": "green",
@@ -48386,7 +48386,7 @@
           "summary": "OK"
         }
       ],
-      "observed_at": "2026-12-12T20:03:47.379949+00:00",
+      "observed_at": "2026-12-12T20:55:46.731800+00:00",
       "state": "ok",
       "summary": "all floors satisfiable"
     },
@@ -48618,7 +48618,7 @@
           "evidence": "fixed-stage-problems-2b/autolens_inference",
           "id": "drift:dirty:fixed-stage-problems-2b/autolens_inference",
           "key": "dirty",
-          "observed_at": "2026-12-12T20:03:59.357743+00:00",
+          "observed_at": "2026-12-12T20:56:00.752632+00:00",
           "reason": "10 uncommitted file(s) in task worktree",
           "release_severity": null,
           "source": "local worktree inventory",
@@ -48635,7 +48635,7 @@
           "evidence": "pyautolens-ii-case-studies/autolens_workspace_developer",
           "id": "drift:dirty:pyautolens-ii-case-studies/autolens_workspace_developer",
           "key": "dirty",
-          "observed_at": "2026-12-12T20:03:59.357743+00:00",
+          "observed_at": "2026-12-12T20:56:00.752632+00:00",
           "reason": "2 uncommitted file(s) in task worktree",
           "release_severity": null,
           "source": "local worktree inventory",
@@ -48652,7 +48652,7 @@
           "evidence": "nautilus-ring-latent-placement/autolens_inference",
           "id": "drift:dirty:nautilus-ring-latent-placement/autolens_inference",
           "key": "dirty",
-          "observed_at": "2026-12-12T20:03:59.357743+00:00",
+          "observed_at": "2026-12-12T20:56:00.752632+00:00",
           "reason": "2 uncommitted file(s) in task worktree",
           "release_severity": null,
           "source": "local worktree inventory",
@@ -48669,7 +48669,7 @@
           "evidence": "autolens_workspace",
           "id": "drift:canonical_dirty:autolens_workspace",
           "key": "canonical_dirty",
-          "observed_at": "2026-12-12T20:03:59.357743+00:00",
+          "observed_at": "2026-12-12T20:56:00.752632+00:00",
           "reason": "1 uncommitted file(s) in canonical checkout",
           "release_severity": null,
           "source": "local worktree inventory",
@@ -48696,7 +48696,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "worktree_drift:autolens_inference:",
-          "observed_at": "2026-12-12T20:03:42.012407+00:00",
+          "observed_at": "2026-12-12T20:55:42.306003+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift:worktree_drift/dirty/0",
           "status": "red",
@@ -48721,7 +48721,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "worktree_drift:autolens_workspace_developer:",
-          "observed_at": "2026-12-12T20:03:42.012407+00:00",
+          "observed_at": "2026-12-12T20:55:42.306003+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift:worktree_drift/dirty/1",
           "status": "red",
@@ -48740,7 +48740,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "worktree_drift:coverage",
-          "observed_at": "2026-12-12T20:03:42.012407+00:00",
+          "observed_at": "2026-12-12T20:55:42.306003+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "red",
@@ -48760,7 +48760,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "drift:canonical_dirty:autolens_workspace",
-          "observed_at": "2026-12-12T20:03:59.357743+00:00",
+          "observed_at": "2026-12-12T20:56:00.752632+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "yellow",
@@ -48780,7 +48780,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "drift:dirty:fixed-stage-problems-2b/autolens_inference",
-          "observed_at": "2026-12-12T20:03:59.357743+00:00",
+          "observed_at": "2026-12-12T20:56:00.752632+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "yellow",
@@ -48800,7 +48800,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "drift:dirty:nautilus-ring-latent-placement/autolens_inference",
-          "observed_at": "2026-12-12T20:03:59.357743+00:00",
+          "observed_at": "2026-12-12T20:56:00.752632+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "yellow",
@@ -48820,7 +48820,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "drift:dirty:pyautolens-ii-case-studies/autolens_workspace_developer",
-          "observed_at": "2026-12-12T20:03:59.357743+00:00",
+          "observed_at": "2026-12-12T20:56:00.752632+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "yellow",
@@ -48836,7 +48836,7 @@
           "applicability_reason": null,
           "family": "worktree_drift",
           "id": "worktree_drift:private:ce0f6630bd3c037d",
-          "observed_at": "2026-12-12T20:03:59.357743+00:00",
+          "observed_at": "2026-12-12T20:56:00.752632+00:00",
           "source": "devbox",
           "status": "yellow",
           "subject": "Local observation (private details)",
@@ -48859,7 +48859,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "worktree_drift:autolens_workspace:",
-          "observed_at": "2026-12-12T20:03:42.012407+00:00",
+          "observed_at": "2026-12-12T20:55:42.306003+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift:worktree_drift/canonical_dirty/0",
           "status": "yellow",
@@ -48875,17 +48875,17 @@
           "applicability_reason": null,
           "family": "worktree_drift",
           "id": "worktree_drift:private:37072f61b326d3c9",
-          "observed_at": "2026-12-12T20:03:42.012407+00:00",
+          "observed_at": "2026-12-12T20:55:42.306003+00:00",
           "source": "devbox",
           "status": "yellow",
           "subject": "Local observation (private details)",
           "summary": "Inspect full evidence on the dev box; private paths omitted"
         }
       ],
-      "observed_at": "2026-12-12T20:03:42.012407+00:00",
+      "observed_at": "2026-12-12T20:55:42.306003+00:00",
       "state": "fail",
       "summary": "1 orphan / 0 missing / 3 dirty"
     }
   },
-  "ts": "2026-12-12T20:03:59.357743+00:00"
+  "ts": "2026-12-12T20:56:00.752632+00:00"
 }
