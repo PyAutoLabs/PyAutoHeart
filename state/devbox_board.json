@@ -7,7 +7,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "HowToGalaxy": {
@@ -17,7 +17,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "HowToLens": {
@@ -27,7 +27,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoArray": {
@@ -37,7 +37,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoBrain": {
@@ -47,7 +47,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoCTI": {
@@ -57,7 +57,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoEars": {
@@ -67,7 +67,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoEyes": {
@@ -77,7 +77,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoFit": {
@@ -87,7 +87,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoGalaxy": {
@@ -97,17 +97,17 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoHands": {
       "repo_state": {
         "ahead": 0,
-        "behind": 0,
+        "behind": 1,
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoHeart": {
@@ -117,7 +117,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoInsight": {
@@ -127,7 +127,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoLens": {
@@ -137,7 +137,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoMemory": {
@@ -147,17 +147,17 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoMind": {
       "repo_state": {
         "ahead": 0,
-        "behind": 1,
+        "behind": 0,
         "branch": "main",
-        "dirty_files": 1,
-        "dirty_real": 1,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "dirty_files": 0,
+        "dirty_real": 0,
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoNerves": {
@@ -167,7 +167,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "PyAutoPulse": {
@@ -177,7 +177,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "autocti_workspace": {
@@ -187,7 +187,7 @@
         "branch": "main",
         "dirty_files": 1,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "autocti_workspace_test": {
@@ -197,7 +197,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "autofit_workspace": {
@@ -207,7 +207,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "autofit_workspace_developer": {
@@ -217,7 +217,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "autofit_workspace_test": {
@@ -227,7 +227,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "autogalaxy_workspace": {
@@ -237,7 +237,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "autogalaxy_workspace_test": {
@@ -247,7 +247,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "autolens_workspace": {
@@ -257,7 +257,7 @@
         "branch": "main",
         "dirty_files": 1,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "autolens_workspace_developer": {
@@ -267,7 +267,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "autolens_workspace_test": {
@@ -277,7 +277,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     },
     "euclid_strong_lens_modeling_pipeline": {
@@ -287,7 +287,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-12T16:42:19+00:00"
+        "ts": "2026-12-12T17:10:13+00:00"
       }
     }
   },
@@ -1960,7 +1960,7 @@
           "family": "manifest_drift",
           "fresh": true,
           "id": "manifest_drift:coverage",
-          "observed_at": "2026-12-12T16:43:05.595509+00:00",
+          "observed_at": "2026-12-12T17:11:34.335561+00:00",
           "owner": "manifest_drift",
           "source": "snapshot.manifest_drift",
           "status": "green",
@@ -1968,7 +1968,7 @@
           "summary": "Repository manifest drift: green"
         }
       ],
-      "observed_at": "2026-12-12T16:43:05.595509+00:00",
+      "observed_at": "2026-12-12T17:11:34.335561+00:00",
       "state": "ok",
       "summary": "Repository manifest drift: green"
     },
@@ -2564,7 +2564,7 @@
           "family": "profiling_drift",
           "fresh": true,
           "id": "profiling_drift:coverage",
-          "observed_at": "2026-12-12T16:42:34.195367+00:00",
+          "observed_at": "2026-12-12T17:10:53.761516+00:00",
           "owner": "profiling_drift",
           "source": "snapshot.profiling_drift",
           "status": "green",
@@ -2572,7 +2572,7 @@
           "summary": "592 results clean"
         }
       ],
-      "observed_at": "2026-12-12T16:42:34.195367+00:00",
+      "observed_at": "2026-12-12T17:10:53.761516+00:00",
       "state": "ok",
       "summary": "592 results clean"
     },
@@ -2588,7 +2588,7 @@
           "family": "required_workflow_drift",
           "fresh": true,
           "id": "required_workflow_drift:coverage",
-          "observed_at": "2026-12-12T16:42:40.660772+00:00",
+          "observed_at": "2026-12-12T17:11:04.377274+00:00",
           "owner": "required_workflow_drift",
           "source": "snapshot.required_workflow_drift",
           "status": "green",
@@ -2596,7 +2596,7 @@
           "summary": "Required workflow coverage: green"
         }
       ],
-      "observed_at": "2026-12-12T16:42:40.660772+00:00",
+      "observed_at": "2026-12-12T17:11:04.377274+00:00",
       "state": "ok",
       "summary": "Required workflow coverage: green"
     },
@@ -27784,8 +27784,37 @@
       "summary": "628 scripts timed across 11 repos \u00b7 slowest autolens_workspace_test scripts/misc/jax_assertions/critical_curves_zero_contour_jit_grad.py 1m \u2014 evidence expired"
     },
     "test_run": {
-      "details": [],
+      "details": [
+        "\u2717 autolens_test scripts/interferometer/rectangular_dspl.py (failed)",
+        "\u2717 autolens_test scripts/interferometer/nufft.py (failed)",
+        "\u2717 autolens_test scripts/point_source/modeling_visualization_jit.py (failed)"
+      ],
       "monitoring_checks": [
+        {
+          "action": {
+            "kind": "prompt",
+            "label": "inspect finding",
+            "payload": "Use the health and release skills to inspect autolens_test. For missing evidence, use the documented validation or install-verification procedure in the required environment, ingest results and re-assess. A rehearsal is not authorization to publish a release."
+          },
+          "applicability_reason": null,
+          "applicable": true,
+          "blocked_reason": null,
+          "evidence": {
+            "project": "autolens_test",
+            "script": "scripts/interferometer/rectangular_dspl.py",
+            "state": "red",
+            "status": "failed"
+          },
+          "family": "test_run",
+          "fresh": true,
+          "id": "test_run:autolens_test:",
+          "observed_at": "2026-12-12T16:34:46Z",
+          "owner": "test_run",
+          "source": "snapshot.test_run:test_run/failing_scripts/0",
+          "status": "red",
+          "subject": "autolens_test",
+          "summary": "red"
+        },
         {
           "action": {
             "kind": "prompt",
@@ -27802,14 +27831,121 @@
           "observed_at": "2026-12-12T16:34:46Z",
           "owner": "test_run",
           "source": "snapshot.test_run",
-          "status": "yellow",
+          "status": "red",
           "subject": "Workspace validation",
-          "summary": "ready unknown \u2014 counts not ingested @ cloud#48998392754"
+          "summary": "NOT ready \u2014 1606p / 3f / 105s @ cloud#48998392754"
+        },
+        {
+          "action": {
+            "kind": "prompt",
+            "label": "inspect finding",
+            "payload": "Use the health and release skills to inspect test_run. For missing evidence, use the documented validation or install-verification procedure in the required environment, ingest results and re-assess. A rehearsal is not authorization to publish a release."
+          },
+          "applicability_reason": null,
+          "applicable": true,
+          "blocked_reason": null,
+          "evidence": {
+            "cloud_counts": {
+              "failed": 3,
+              "passed": 1606,
+              "skipped": 105,
+              "timeout": 0
+            },
+            "cloud_ready": false,
+            "cloud_report_run_id": 48998392754,
+            "cloud_url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/48998392754",
+            "commit_shas": {
+              "HowToFit": "55a785873898136a0ecf2472fc950b918f818e35",
+              "HowToGalaxy": "08f86cefc122e0949b217bd02f7a21808d895112",
+              "HowToLens": "b5549e24559076bcbbfc30717617e8a88f3bdc64",
+              "PyAutoArray": "88de3cbf97c4ea3501c0ffff920ded669b97ae0c",
+              "PyAutoFit": "618619f30247662710c82b62e3c7bbbdfbb9d362",
+              "PyAutoGalaxy": "5519b8d06aaeedff77f83b213520ba6d03e931d3",
+              "PyAutoLens": "12f5dda6ad4b450c63e10201b770c043ea3b8304",
+              "PyAutoNerves": "9eb9441c7011451d15b2735297cf49f972336b66",
+              "autofit_workspace": "0ee370fdb1c992aa85f9b5a00fea5071f5c5f9ab",
+              "autofit_workspace_test": "00fc0e50d2c47df6198e6e7248fdc207f8834a60",
+              "autogalaxy_workspace": "16b422cdd40b6ef0f633663b64eec4c79502fbe7",
+              "autogalaxy_workspace_test": "f8e74f7a46b58aa0f4de18debd1d68726a06bfe1",
+              "autolens_workspace": "2b969da1b4c9e538bc3e9b85801e77160294fa94",
+              "autolens_workspace_test": "f486aa4efc460510d75d333105be318476ba91d6",
+              "euclid_strong_lens_modeling_pipeline": "d6a7d3017a666dbc93e8193a427b6d47939686fc"
+            },
+            "counts_measured": true,
+            "failed": 3,
+            "failing_scripts": [
+              {
+                "project": "autolens_test",
+                "script": "scripts/interferometer/rectangular_dspl.py",
+                "status": "failed"
+              },
+              {
+                "project": "autolens_test",
+                "script": "scripts/interferometer/nufft.py",
+                "status": "failed"
+              },
+              {
+                "project": "autolens_test",
+                "script": "scripts/point_source/modeling_visualization_jit.py",
+                "status": "failed"
+              }
+            ],
+            "parked_stale": [],
+            "parked_stale_count": 0,
+            "passed": 1606,
+            "per_project": {},
+            "ready": false,
+            "run_label": "cloud#48998392754",
+            "sha_record": {
+              "commit_shas": {
+                "HowToFit": "55a785873898136a0ecf2472fc950b918f818e35",
+                "HowToGalaxy": "08f86cefc122e0949b217bd02f7a21808d895112",
+                "HowToLens": "b5549e24559076bcbbfc30717617e8a88f3bdc64",
+                "PyAutoArray": "88de3cbf97c4ea3501c0ffff920ded669b97ae0c",
+                "PyAutoFit": "618619f30247662710c82b62e3c7bbbdfbb9d362",
+                "PyAutoGalaxy": "5519b8d06aaeedff77f83b213520ba6d03e931d3",
+                "PyAutoLens": "12f5dda6ad4b450c63e10201b770c043ea3b8304",
+                "PyAutoNerves": "9eb9441c7011451d15b2735297cf49f972336b66",
+                "autofit_workspace": "0ee370fdb1c992aa85f9b5a00fea5071f5c5f9ab",
+                "autofit_workspace_test": "00fc0e50d2c47df6198e6e7248fdc207f8834a60",
+                "autogalaxy_workspace": "16b422cdd40b6ef0f633663b64eec4c79502fbe7",
+                "autogalaxy_workspace_test": "f8e74f7a46b58aa0f4de18debd1d68726a06bfe1",
+                "autolens_workspace": "2b969da1b4c9e538bc3e9b85801e77160294fa94",
+                "autolens_workspace_test": "f486aa4efc460510d75d333105be318476ba91d6",
+                "euclid_strong_lens_modeling_pipeline": "d6a7d3017a666dbc93e8193a427b6d47939686fc"
+              },
+              "created_at": "2026-12-12T16:34:58Z",
+              "event": "workflow_dispatch",
+              "full_sweep_created_at": "2026-12-12T16:34:58Z",
+              "full_sweep_run_id": "48998392754",
+              "pinned": {},
+              "previous_run_id": "48609466235",
+              "reason": "last run 48855316744 concluded failure",
+              "run_id": "48998392754",
+              "run_url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/48998392754",
+              "schema": 1,
+              "swept": true
+            },
+            "sha_record_run_id": 48998392754,
+            "skipped": 105,
+            "source": "cloud",
+            "timeout": 0,
+            "ts": "2026-12-12T16:34:46Z"
+          },
+          "family": "test_run",
+          "fresh": true,
+          "id": "test_run:test_run:",
+          "observed_at": "2026-12-12T16:34:46Z",
+          "owner": "test_run",
+          "source": "snapshot.test_run:test_run",
+          "status": "red",
+          "subject": "test_run",
+          "summary": "red"
         }
       ],
       "observed_at": "2026-12-12T16:34:46Z",
-      "state": "warn",
-      "summary": "ready unknown \u2014 counts not ingested @ cloud#48998392754"
+      "state": "fail",
+      "summary": "NOT ready \u2014 1606p / 3f / 105s @ cloud#48998392754"
     },
     "unit_test_timing": {
       "details": [
@@ -41877,7 +42013,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:HowToFit:",
-          "observed_at": "2026-12-12T16:42:38.292406+00:00",
+          "observed_at": "2026-12-12T17:11:01.602867+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/3",
           "status": "green",
@@ -41899,7 +42035,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:HowToGalaxy:",
-          "observed_at": "2026-12-12T16:42:38.292406+00:00",
+          "observed_at": "2026-12-12T17:11:01.602867+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/4",
           "status": "green",
@@ -41921,7 +42057,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:HowToLens:",
-          "observed_at": "2026-12-12T16:42:38.292406+00:00",
+          "observed_at": "2026-12-12T17:11:01.602867+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/5",
           "status": "green",
@@ -41943,7 +42079,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:autofit_workspace:",
-          "observed_at": "2026-12-12T16:42:38.292406+00:00",
+          "observed_at": "2026-12-12T17:11:01.602867+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/0",
           "status": "green",
@@ -41965,7 +42101,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:autogalaxy_workspace:",
-          "observed_at": "2026-12-12T16:42:38.292406+00:00",
+          "observed_at": "2026-12-12T17:11:01.602867+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/1",
           "status": "green",
@@ -41987,7 +42123,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:autolens_workspace:",
-          "observed_at": "2026-12-12T16:42:38.292406+00:00",
+          "observed_at": "2026-12-12T17:11:01.602867+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/2",
           "status": "green",
@@ -42003,7 +42139,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:coverage",
-          "observed_at": "2026-12-12T16:42:38.292406+00:00",
+          "observed_at": "2026-12-12T17:11:01.602867+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew",
           "status": "green",
@@ -42025,7 +42161,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:euclid_strong_lens_modeling_pipeline:",
-          "observed_at": "2026-12-12T16:42:38.292406+00:00",
+          "observed_at": "2026-12-12T17:11:01.602867+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/6",
           "status": "green",
@@ -42033,7 +42169,7 @@
           "summary": "OK"
         }
       ],
-      "observed_at": "2026-12-12T16:42:38.292406+00:00",
+      "observed_at": "2026-12-12T17:11:01.602867+00:00",
       "state": "ok",
       "summary": "all floors satisfiable"
     },
@@ -42253,7 +42389,7 @@
         "fixed-stage-problems-2b/autolens_inference: 10 uncommitted file(s) in task worktree",
         "pyautolens-ii-case-studies/autolens_workspace_developer: 2 uncommitted file(s) in task worktree",
         "nautilus-ring-latent-placement/autolens_inference: 2 uncommitted file(s) in task worktree",
-        "PyAutoMind: 1 uncommitted file(s) in canonical checkout",
+        "orchestrator-agent-portability/PyAutoBrain: 550 uncommitted file(s) in task worktree",
         "autocti_workspace: 1 uncommitted file(s) in canonical checkout",
         "autolens_workspace: 1 uncommitted file(s) in canonical checkout"
       ],
@@ -42268,7 +42404,7 @@
           "evidence": "cluster-shared-family-tracing/PyAutoLens",
           "id": "drift:dirty:cluster-shared-family-tracing/PyAutoLens",
           "key": "dirty",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
           "reason": "5 uncommitted file(s) in task worktree",
           "release_severity": null,
           "source": "local worktree inventory",
@@ -42285,7 +42421,7 @@
           "evidence": "fixed-stage-problems-2b/autolens_inference",
           "id": "drift:dirty:fixed-stage-problems-2b/autolens_inference",
           "key": "dirty",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
           "reason": "10 uncommitted file(s) in task worktree",
           "release_severity": null,
           "source": "local worktree inventory",
@@ -42302,7 +42438,7 @@
           "evidence": "pyautolens-ii-case-studies/autolens_workspace_developer",
           "id": "drift:dirty:pyautolens-ii-case-studies/autolens_workspace_developer",
           "key": "dirty",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
           "reason": "2 uncommitted file(s) in task worktree",
           "release_severity": null,
           "source": "local worktree inventory",
@@ -42319,7 +42455,7 @@
           "evidence": "nautilus-ring-latent-placement/autolens_inference",
           "id": "drift:dirty:nautilus-ring-latent-placement/autolens_inference",
           "key": "dirty",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
           "reason": "2 uncommitted file(s) in task worktree",
           "release_severity": null,
           "source": "local worktree inventory",
@@ -42330,18 +42466,18 @@
           "action": {
             "kind": "prompt",
             "label": "triage drift",
-            "payload": "Use the health skill. Inspect worktree drift: PyAutoMind \u2014 1 uncommitted file(s) in canonical checkout. Run pyauto-heart fix drift for context; reconcile active claims, preserve user edits and obtain approval before cleanup."
+            "payload": "Use the health skill. Inspect worktree drift: orchestrator-agent-portability/PyAutoBrain \u2014 550 uncommitted file(s) in task worktree. Run pyauto-heart fix drift for context; reconcile active claims, preserve user edits and obtain approval before cleanup."
           },
           "affects_release": false,
-          "evidence": "PyAutoMind",
-          "id": "drift:canonical_dirty:PyAutoMind",
-          "key": "canonical_dirty",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
-          "reason": "1 uncommitted file(s) in canonical checkout",
+          "evidence": "orchestrator-agent-portability/PyAutoBrain",
+          "id": "drift:dirty:orchestrator-agent-portability/PyAutoBrain",
+          "key": "dirty",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
+          "reason": "550 uncommitted file(s) in task worktree",
           "release_severity": null,
           "source": "local worktree inventory",
           "state": "warn",
-          "subject": "PyAutoMind"
+          "subject": "orchestrator-agent-portability/PyAutoBrain"
         },
         {
           "action": {
@@ -42353,7 +42489,7 @@
           "evidence": "autocti_workspace",
           "id": "drift:canonical_dirty:autocti_workspace",
           "key": "canonical_dirty",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
           "reason": "1 uncommitted file(s) in canonical checkout",
           "release_severity": null,
           "source": "local worktree inventory",
@@ -42370,7 +42506,7 @@
           "evidence": "autolens_workspace",
           "id": "drift:canonical_dirty:autolens_workspace",
           "key": "canonical_dirty",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
           "reason": "1 uncommitted file(s) in canonical checkout",
           "release_severity": null,
           "source": "local worktree inventory",
@@ -42379,6 +42515,31 @@
         }
       ],
       "monitoring_checks": [
+        {
+          "action": {
+            "kind": "prompt",
+            "label": "inspect finding",
+            "payload": "Use the health and repo-cleanup skills. Inspect PyAutoBrain in the canonical checkout and active task ledger on the dev box. Preserve edits and claims; refresh with pyauto-heart tick and publish with pyauto-heart publish. Do not delete, reset, merge or close work without authorization."
+          },
+          "applicability_reason": null,
+          "applicable": true,
+          "blocked_reason": null,
+          "evidence": {
+            "dirty_files": 550,
+            "repo": "PyAutoBrain",
+            "state": "red",
+            "worktree": "orchestrator-agent-portability"
+          },
+          "family": "worktree_drift",
+          "fresh": true,
+          "id": "worktree_drift:PyAutoBrain:",
+          "observed_at": "2026-12-12T17:10:49.319320+00:00",
+          "owner": "worktree_drift",
+          "source": "snapshot.worktree_drift:worktree_drift/dirty/4",
+          "status": "red",
+          "subject": "PyAutoBrain",
+          "summary": "red"
+        },
         {
           "action": {
             "kind": "prompt",
@@ -42397,7 +42558,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "worktree_drift:PyAutoLens:",
-          "observed_at": "2026-12-12T16:42:30.719842+00:00",
+          "observed_at": "2026-12-12T17:10:49.319320+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift:worktree_drift/dirty/0",
           "status": "red",
@@ -42422,7 +42583,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "worktree_drift:autolens_inference:",
-          "observed_at": "2026-12-12T16:42:30.719842+00:00",
+          "observed_at": "2026-12-12T17:10:49.319320+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift:worktree_drift/dirty/1",
           "status": "red",
@@ -42447,7 +42608,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "worktree_drift:autolens_workspace_developer:",
-          "observed_at": "2026-12-12T16:42:30.719842+00:00",
+          "observed_at": "2026-12-12T17:10:49.319320+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift:worktree_drift/dirty/2",
           "status": "red",
@@ -42466,32 +42627,12 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "worktree_drift:coverage",
-          "observed_at": "2026-12-12T16:42:30.719842+00:00",
+          "observed_at": "2026-12-12T17:10:49.319320+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "red",
           "subject": "Worktree drift",
-          "summary": "1 orphan / 0 missing / 4 dirty"
-        },
-        {
-          "action": {
-            "kind": "prompt",
-            "label": "triage drift",
-            "payload": "Use the health skill. Inspect worktree drift: PyAutoMind \u2014 1 uncommitted file(s) in canonical checkout. Run pyauto-heart fix drift for context; reconcile active claims, preserve user edits and obtain approval before cleanup."
-          },
-          "applicability_reason": null,
-          "applicable": true,
-          "blocked_reason": null,
-          "evidence": "PyAutoMind",
-          "family": "worktree_drift",
-          "fresh": true,
-          "id": "drift:canonical_dirty:PyAutoMind",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
-          "owner": "worktree_drift",
-          "source": "snapshot.worktree_drift",
-          "status": "yellow",
-          "subject": "PyAutoMind",
-          "summary": "1 uncommitted file(s) in canonical checkout"
+          "summary": "1 orphan / 0 missing / 5 dirty"
         },
         {
           "action": {
@@ -42506,7 +42647,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "drift:canonical_dirty:autocti_workspace",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "yellow",
@@ -42526,7 +42667,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "drift:canonical_dirty:autolens_workspace",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "yellow",
@@ -42546,7 +42687,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "drift:dirty:cluster-shared-family-tracing/PyAutoLens",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "yellow",
@@ -42566,7 +42707,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "drift:dirty:fixed-stage-problems-2b/autolens_inference",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "yellow",
@@ -42586,12 +42727,32 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "drift:dirty:nautilus-ring-latent-placement/autolens_inference",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "yellow",
           "subject": "nautilus-ring-latent-placement/autolens_inference",
           "summary": "2 uncommitted file(s) in task worktree"
+        },
+        {
+          "action": {
+            "kind": "prompt",
+            "label": "triage drift",
+            "payload": "Use the health skill. Inspect worktree drift: orchestrator-agent-portability/PyAutoBrain \u2014 550 uncommitted file(s) in task worktree. Run pyauto-heart fix drift for context; reconcile active claims, preserve user edits and obtain approval before cleanup."
+          },
+          "applicability_reason": null,
+          "applicable": true,
+          "blocked_reason": null,
+          "evidence": "orchestrator-agent-portability/PyAutoBrain",
+          "family": "worktree_drift",
+          "fresh": true,
+          "id": "drift:dirty:orchestrator-agent-portability/PyAutoBrain",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
+          "owner": "worktree_drift",
+          "source": "snapshot.worktree_drift",
+          "status": "yellow",
+          "subject": "orchestrator-agent-portability/PyAutoBrain",
+          "summary": "550 uncommitted file(s) in task worktree"
         },
         {
           "action": {
@@ -42606,7 +42767,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "drift:dirty:pyautolens-ii-case-studies/autolens_workspace_developer",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "yellow",
@@ -42622,35 +42783,11 @@
           "applicability_reason": null,
           "family": "worktree_drift",
           "id": "worktree_drift:private:ce0f6630bd3c037d",
-          "observed_at": "2026-12-12T16:43:05.788114+00:00",
+          "observed_at": "2026-12-12T17:11:34.530670+00:00",
           "source": "devbox",
           "status": "yellow",
           "subject": "Local observation (private details)",
           "summary": "Inspect full evidence on the dev box; private paths omitted"
-        },
-        {
-          "action": {
-            "kind": "prompt",
-            "label": "inspect finding",
-            "payload": "Use the health and repo-cleanup skills. Inspect PyAutoMind in the canonical checkout and active task ledger on the dev box. Preserve edits and claims; refresh with pyauto-heart tick and publish with pyauto-heart publish. Do not delete, reset, merge or close work without authorization."
-          },
-          "applicability_reason": null,
-          "applicable": true,
-          "blocked_reason": null,
-          "evidence": {
-            "dirty_files": 1,
-            "repo": "PyAutoMind",
-            "state": "yellow"
-          },
-          "family": "worktree_drift",
-          "fresh": true,
-          "id": "worktree_drift:PyAutoMind:",
-          "observed_at": "2026-12-12T16:42:30.719842+00:00",
-          "owner": "worktree_drift",
-          "source": "snapshot.worktree_drift:worktree_drift/canonical_dirty/0",
-          "status": "yellow",
-          "subject": "PyAutoMind",
-          "summary": "yellow"
         },
         {
           "action": {
@@ -42669,9 +42806,9 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "worktree_drift:autocti_workspace:",
-          "observed_at": "2026-12-12T16:42:30.719842+00:00",
+          "observed_at": "2026-12-12T17:10:49.319320+00:00",
           "owner": "worktree_drift",
-          "source": "snapshot.worktree_drift:worktree_drift/canonical_dirty/1",
+          "source": "snapshot.worktree_drift:worktree_drift/canonical_dirty/0",
           "status": "yellow",
           "subject": "autocti_workspace",
           "summary": "yellow"
@@ -42693,9 +42830,9 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "worktree_drift:autolens_workspace:",
-          "observed_at": "2026-12-12T16:42:30.719842+00:00",
+          "observed_at": "2026-12-12T17:10:49.319320+00:00",
           "owner": "worktree_drift",
-          "source": "snapshot.worktree_drift:worktree_drift/canonical_dirty/2",
+          "source": "snapshot.worktree_drift:worktree_drift/canonical_dirty/1",
           "status": "yellow",
           "subject": "autolens_workspace",
           "summary": "yellow"
@@ -42709,17 +42846,17 @@
           "applicability_reason": null,
           "family": "worktree_drift",
           "id": "worktree_drift:private:37072f61b326d3c9",
-          "observed_at": "2026-12-12T16:42:30.719842+00:00",
+          "observed_at": "2026-12-12T17:10:49.319320+00:00",
           "source": "devbox",
           "status": "yellow",
           "subject": "Local observation (private details)",
           "summary": "Inspect full evidence on the dev box; private paths omitted"
         }
       ],
-      "observed_at": "2026-12-12T16:42:30.719842+00:00",
+      "observed_at": "2026-12-12T17:10:49.319320+00:00",
       "state": "fail",
-      "summary": "1 orphan / 0 missing / 4 dirty"
+      "summary": "1 orphan / 0 missing / 5 dirty"
     }
   },
-  "ts": "2026-12-12T16:43:05.788114+00:00"
+  "ts": "2026-12-12T17:11:34.530670+00:00"
 }
