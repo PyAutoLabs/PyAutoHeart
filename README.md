@@ -26,7 +26,9 @@ copy → paste, on a laptop or a phone.
 <!-- The line below is auto-updated by .github/workflows/heart-health.yml (everything -->
 <!-- between the heart:begin/heart:end markers is replaced with the rendered strip). -->
 <!-- heart:begin -->
-🟢 Monitoring 55/100 · release **GREEN** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
+🔴 Monitoring 45/100 · release **RED** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
+
+**Blockers:** [autolens_workspace_test](https://github.com/PyAutoLabs/autolens_workspace_test): Smoke Tests failure on main ([run](https://api.github.com/repos/PyAutoLabs/autolens_workspace_test/actions/runs/49282781002))
 <!-- heart:end -->
 
 ## How PyAutoHeart works
