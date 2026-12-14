@@ -734,7 +734,7 @@ def test_check_f_runs_the_notebook_cell_in_the_candidates_workspace_on_rehearsal
     # setup_colab clones the workspace at the RELEASED version's tag; a candidate
     # (TARGET_VERSION set) must run the notebook cell on the workspace it ships
     # with (the default branch), or a library change that needs new workspace
-    # data (PyAutoArray#745) fails the gate on stale files.
+    # data fails the gate on stale files.
     body = check_f_body()
 
     candidate = body.index('if [ -n "$TARGET_VERSION" ]; then\n        cell_dir=')

@@ -1129,7 +1129,7 @@ PYEOF
     # On the rehearsal path the candidate wheels are new, but setup_colab cloned
     # the workspace at the tag of the RELEASED version (the candidate has no tag
     # yet). Its datasets can predate a library change the candidate makes, as
-    # the north-up default load did (PyAutoArray#745: the released tag's FITS
+    # the north-up default load did (the released tag's FITS
     # files carry no PYROWS card). The workspace that ships with the candidate is
     # the default branch, so the cell runs there, as Check A's clone does.
     local cell_dir="$ws_dir"
