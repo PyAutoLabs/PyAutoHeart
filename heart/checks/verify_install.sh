@@ -1126,8 +1126,27 @@ dataset = al.Imaging.from_fits(
 )
 print(f"cell OK: loaded imaging dataset, shape {dataset.data.shape_native}")
 PYEOF
+    # On the rehearsal path the candidate wheels are new, but setup_colab cloned
+    # the workspace at the tag of the RELEASED version (the candidate has no tag
+    # yet). Its datasets can predate a library change the candidate makes, as
+    # the north-up default load did (PyAutoArray#745: the released tag's FITS
+    # files carry no PYROWS card). The workspace that ships with the candidate is
+    # the default branch, so the cell runs there, as Check A's clone does.
+    local cell_dir="$ws_dir"
+    if [ -n "$TARGET_VERSION" ]; then
+        cell_dir="/tmp/colab_sim_workspace_F_candidate_$TS"
+        ARTEFACTS+=("$cell_dir")
+        step "cloning the candidate's workspace (default branch) for the notebook cell"
+        if ! git clone --depth 1 \
+                https://github.com/PyAutoLabs/autolens_workspace.git "$cell_dir"; then
+            deactivate
+            RESULTS+=("F|FAIL|candidate workspace clone failed")
+            return
+        fi
+    fi
+
     local cell_rc=0
-    (cd "$ws_dir" && python /tmp/F_driver_cell.py) |& tee /tmp/F_cell.log
+    (cd "$cell_dir" && python /tmp/F_driver_cell.py) |& tee /tmp/F_cell.log
     cell_rc=${PIPESTATUS[0]}
 
     deactivate
