@@ -483,15 +483,18 @@ Selection and speed (PyAutoHeart#352; with no flags: every workspace, serially):
                   its own process and cached environment, with OMP/MKL/
                   OPENBLAS/NUMBA thread counts and XLA's CPU pool capped so
                   N x threads <= cores; its output goes to
-                  \$HEART_STATE_DIR/smoke-runtime/<workspace>/smoke.log. Fails
-                  if any workspace fails.
+                  \$HEART_STATE_DIR/smoke-runtime/<workspace>/runs/<run>/smoke.log.
+                  Fails if any workspace fails.
   --targeted      Run only the curated smoke_tests.txt scripts that reference
                   the change: the script is a changed file, or its source
                   names a changed library module's import path
                   (pkg.sub.module) or a public def/class/NAME the diff touches
                   in it. Nothing matches -> the cheapest curated script of the
-                  changed repo's own workspace, as an import check. Results go
-                  to <workspace>/test-results/targeted/; output/ is not wiped.
+                  changed repo's own workspace, as an import check. The list
+                  and report go to \$HEART_STATE_DIR/smoke-runtime/<workspace>/
+                  runs/<run>/, one folder per run, kept 14 days. Fails if the
+                  scripts that ran are not the ones selected. output/ is not
+                  wiped.
   --changed-files PATH...
                   The changed files (needed by --targeted).
   --names N,...   Extra public names a matching script may mention.

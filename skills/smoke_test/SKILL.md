@@ -57,7 +57,7 @@ pyauto-heart smoke --targeted --changed-files <paths>    # worker: only curated 
 
 `--affected-by` reads each workspace's `chain:` in Heart `config/repos.yaml`.
 `--jobs N` caps each workspace's thread pools so N × threads ≤ cores and logs to
-`$HEART_STATE_DIR/smoke-runtime/<workspace>/smoke.log`. `--targeted` keeps a
+`$HEART_STATE_DIR/smoke-runtime/<workspace>/runs/<run>/smoke.log`. `--targeted` keeps a
 curated script when it is a changed file or names a changed module's import
 path or a public name the diff touches (`--names` adds more); none match → the
 cheapest script of the changed repo's own workspace runs as an import check.

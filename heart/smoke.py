@@ -25,8 +25,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
@@ -949,16 +951,78 @@ def targeted_selection(
     return {}, "no curated script references the change and no own workspace to import-check"
 
 
+#: The script list inside a run's own folder.
+SCRIPT_LIST_NAME = "targeted_smoke_tests.txt"
+#: Run folders older than this are removed when a new one is made.
+RUN_KEEP_DAYS = 14
+
+
+def new_run_dir(state_root: Path, key: str) -> Path:
+    """A folder only this run writes to, for its script list, report and log.
+
+    Several sessions smoke the same workspace at once, so nothing that selects
+    scripts or records a result may sit at a path two runs share
+    (PyAutoHeart#402). The numba and matplotlib caches stay shared."""
+    runs = state_root / "smoke-runtime" / key / "runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    cutoff = time.time() - RUN_KEEP_DAYS * 86400
+    for old in runs.iterdir():
+        try:
+            if old.stat().st_mtime < cutoff:
+                shutil.rmtree(old, ignore_errors=True)
+        except FileNotFoundError:  # another run pruned it first
+            pass
+    stamp = time.strftime("%Y%m%dT%H%M%SZ-", time.gmtime())
+    return Path(tempfile.mkdtemp(prefix=stamp, dir=runs))
+
+
+def selection_mismatch(
+    run_dir: Path, workspace: Path, spec: WorkspaceSpec, entries: Sequence[str]
+) -> str | None:
+    """How the scripts in the run's report differ from ``entries``, or None.
+
+    A skipped script did not run. Hands collapses repeated list lines, so a
+    repeated entry is expected once."""
+    root = workspace.resolve()
+
+    def name(path: str) -> str:
+        return os.path.relpath(os.path.join(root, path), root)
+
+    expected = Counter({name(os.path.join(spec.scripts_dir, e)) for e in entries})
+    reports = list((run_dir / "report").glob("*__script.json"))
+    if len(reports) != 1:
+        return (
+            f"selected {expected.total()} script(s) but found {len(reports)} "
+            f"reports in {run_dir / 'report'}, so what ran is unknown"
+        )
+    try:
+        results = json.loads(reports[0].read_text())["results"]
+        ran = Counter(name(r["file"]) for r in results if r["status"] != "skipped")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return f"cannot read what ran from {reports[0]}: {exc!r}"
+    if ran == expected:
+        return None
+    lines = [f"selected {expected.total()} script(s) but {ran.total()} ran"]
+    for label, names in (
+        ("selected, did not run", expected - ran),
+        ("ran, not selected", ran - expected),
+    ):
+        lines += [f"  {label}: {n}" for n in sorted(names.elements())]
+    return "\n".join(lines)
+
+
 def run_script_list(
     environment: Path,
     organism_root: Path,
     state_root: Path,
     spec: WorkspaceSpec,
-    list_file: Path,
+    entries: Sequence[str],
+    run_dir: Path,
 ) -> int:
     """Run an explicit script list through the same PyAutoHands entry point the
-    workspace runners use, reporting to ``test-results/targeted/`` so the full
-    run's result files and timings are never overwritten. ``output/`` is not
+    workspace runners use, with the list and the report in ``run_dir`` so
+    neither a full run nor another targeted run can overwrite them. Fails when
+    the scripts that ran are not the scripts in ``entries``. ``output/`` is not
     wiped: a targeted script may read an earlier entry's committed or
     previously generated output."""
     workspace = _workspace.repo_path(organism_root, spec.directory)
@@ -967,10 +1031,15 @@ def run_script_list(
     runner = _workspace.repo_path(organism_root, "PyAutoHands") / "autohands" / "run_python.py"
     command = [
         str(python), str(runner), spec.directory, spec.scripts_dir,
-        "--list", str(list_file),
-        "--report-dir", str(workspace / "test-results" / "targeted"),
+        "--list", str(run_dir / SCRIPT_LIST_NAME),
+        "--report-dir", str(run_dir / "report"),
     ]
-    return subprocess.run(command, cwd=workspace, env=env).returncode
+    code = subprocess.run(command, cwd=workspace, env=env).returncode
+    mismatch = selection_mismatch(run_dir, workspace, spec, entries)
+    if mismatch:
+        print(f"[{spec.key}] SELECTION MISMATCH: {mismatch}", flush=True)
+        return code or 1
+    return code
 
 
 # ---------------------------------------------------------------------------
@@ -1007,7 +1076,7 @@ def thread_caps(
     return caps
 
 
-def _child_command(args: argparse.Namespace, key: str, list_file: Path | None) -> list[str]:
+def _child_command(args: argparse.Namespace, key: str, run_dir: Path | None) -> list[str]:
     command = [
         sys.executable, "-m", "heart.smoke", key, "--jobs", "1",
         "--python", str(args.python),
@@ -1018,8 +1087,10 @@ def _child_command(args: argparse.Namespace, key: str, list_file: Path | None) -
         command.append("--rebuild")
     if args.prepare_only:
         command.append("--prepare-only")
-    if list_file is not None:
-        command += ["--script-list", str(list_file)]
+    if run_dir is not None:
+        command += [
+            "--script-list", str(run_dir / SCRIPT_LIST_NAME), "--run-dir", str(run_dir)
+        ]
     return command
 
 
@@ -1034,14 +1105,14 @@ def run_parallel(
     args: argparse.Namespace,
     selected: Sequence[str],
     jobs: int,
-    list_files: Mapping[str, Path] | None = None,
+    selection: Mapping[str, Sequence[str]] | None = None,
+    run_dirs: Mapping[str, Path] | None = None,
 ) -> int:
     """Run each selected workspace as its own ``heart.smoke`` process, ``jobs``
-    at a time, thread-capped, its output in its own log file. Each child
-    prepares (or reuses) its own cached environment and writes its own
-    ``test-results/``; the run fails when any workspace fails."""
+    at a time, thread-capped, its output in a log file in this run's own
+    folder. Each child prepares (or reuses) its own cached environment; the run
+    fails when any workspace fails, or ran other scripts than ``selection``."""
     from concurrent.futures import ThreadPoolExecutor
-    import time
 
     state_root = args.state_dir.resolve()
     env = os.environ.copy()
@@ -1051,21 +1122,30 @@ def run_parallel(
     env["PYTHONPATH"] = os.pathsep.join(
         p for p in (str(HEART_HOME), env.get("PYTHONPATH", "")) if p
     )
-    list_files = list_files or {}
+    selection = selection or {}
+    run_dirs = run_dirs or {}
     print(
         f"running {len(selected)} workspace(s), {jobs} at a time, "
         f"{env['OMP_NUM_THREADS']} thread(s) each"
     )
 
     def one(key: str) -> tuple[str, int, float, Path]:
-        log = state_root / "smoke-runtime" / key / "smoke.log"
-        log.parent.mkdir(parents=True, exist_ok=True)
+        run_dir = run_dirs.get(key) or new_run_dir(state_root, key)
+        log = run_dir / "smoke.log"
         started = time.monotonic()
         with log.open("w") as stream:
             code = subprocess.run(
-                _child_command(args, key, list_files.get(key)),
+                _child_command(args, key, run_dir if key in selection else None),
                 cwd=HEART_HOME, env=env, stdout=stream, stderr=subprocess.STDOUT,
             ).returncode
+            # The child checks its list file; this checks the selection itself.
+            if code == 0 and key in selection and not args.prepare_only:
+                spec = WORKSPACES[key]
+                workspace = _workspace.repo_path(args.root.resolve(), spec.directory)
+                mismatch = selection_mismatch(run_dir, workspace, spec, selection[key])
+                if mismatch:
+                    stream.write(f"[{key}] SELECTION MISMATCH: {mismatch}\n")
+                    code = 1
         result = (key, code, time.monotonic() - started, log)
         print(f"[{key}] {'PASS' if code == 0 else f'FAIL ({code})'} "
               f"in {result[2]:.0f}s — log {log}", flush=True)
@@ -1160,6 +1240,7 @@ def _parser() -> argparse.ArgumentParser:
         help="ref the change is diffed against to find touched names (--targeted)",
     )
     parser.add_argument("--script-list", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--run-dir", type=Path, help=argparse.SUPPRESS)
     return parser
 
 
@@ -1186,7 +1267,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"--affected-by {repo}: no smoke workspace installs it")
         selected = [key for key in selected if key in affected]
 
-    list_files: dict[str, Path] = {}
+    selection: dict[str, list[str]] = {}
     if args.targeted:
         changes = summarise_changes(
             root, args.changed_files, base=args.base, names=_repo_list(args.names)
@@ -1199,22 +1280,30 @@ def main(argv: Sequence[str] | None = None) -> int:
             if key not in selection:
                 print(f"[{key}] no curated script references the change; skipped")
         for key, entries in selection.items():
-            list_file = state_root / "smoke-runtime" / key / "targeted_smoke_tests.txt"
-            list_file.parent.mkdir(parents=True, exist_ok=True)
-            list_file.write_text("\n".join(entries) + "\n")
-            list_files[key] = list_file
             print(f"[{key}] {len(entries)} script(s): " + ", ".join(entries))
         selected = [key for key in selected if key in selection]
     elif args.script_list:
-        list_files[selected[0]] = args.script_list.resolve()
+        entries = _load_nonempty_lines(args.script_list)
+        if not entries:  # running nothing must not pass
+            parser.error(f"--script-list {args.script_list} is missing or empty")
+        selection[selected[0]] = entries
 
     if not selected:
         print("no smoke workspace selected; nothing to run")
         return 0
 
+    run_dirs: dict[str, Path] = {}
+    for key, entries in selection.items():
+        if args.run_dir:  # a --jobs child: its parent made the folder and list
+            run_dirs[key] = args.run_dir.resolve()
+            continue
+        run_dirs[key] = new_run_dir(state_root, key)
+        (run_dirs[key] / SCRIPT_LIST_NAME).write_text("\n".join(entries) + "\n")
+        print(f"[{key}] list and report in {run_dirs[key]}")
+
     jobs = min(args.jobs, len(selected))
     if jobs > 1:
-        return run_parallel(args, selected, jobs, list_files)
+        return run_parallel(args, selected, jobs, selection, run_dirs)
 
     failures = 0
     for key in selected:
@@ -1235,8 +1324,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"[{key}] {'built' if built else 'reused'} {environment}")
             if args.prepare_only:
                 continue
-            if key in list_files:
-                code = run_script_list(environment, root, state_root, spec, list_files[key])
+            if key in selection:
+                code = run_script_list(
+                    environment, root, state_root, spec, selection[key], run_dirs[key]
+                )
             else:
                 code = run_workspace(environment, root, state_root, spec)
             failures += code != 0

@@ -16,6 +16,8 @@ import os
 import subprocess
 import sys
 import textwrap
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -200,7 +202,7 @@ def test_jobs_gives_the_same_verdict_and_result_files_as_serial(
     assert "3/3 workspaces passed" in out
     # Each workspace's output went to its own log, not interleaved stdout.
     for key in workspaces:
-        log = tmp_path / "state" / "smoke-runtime" / key / "smoke.log"
+        (log,) = (tmp_path / "state" / "smoke-runtime" / key).glob("runs/*/smoke.log")
         assert f"ran {key}_workspace" in log.read_text()
 
 
@@ -353,37 +355,210 @@ def test_a_changed_workspace_script_selects_itself(tmp_path):
     assert selection == {"other": ["unrelated.py"]}
 
 
-def test_targeted_cli_runs_the_filtered_list_through_hands(tmp_path, monkeypatch):
+# Stands in for PyAutoHands' run_python.py: same arguments, same report shape,
+# but it records the listed scripts instead of running them. ``FAKE_HANDS``
+# makes it misbehave; ``FAKE_HANDS_OVERLAP`` holds it until that many runs have
+# started, so every list is written before any list is read.
+FAKE_HANDS = textwrap.dedent(
+    """
+    import argparse, json, os, pathlib, time
+    parser = argparse.ArgumentParser()
+    parser.add_argument("project")
+    parser.add_argument("directory")
+    parser.add_argument("--list")
+    parser.add_argument("--report-dir")
+    args = parser.parse_args()
+    gate = pathlib.Path(__file__).parent / "started"
+    gate.mkdir(exist_ok=True)
+    (gate / str(os.getpid())).touch()
+    deadline = time.monotonic() + 30
+    while len(list(gate.iterdir())) < int(os.environ.get("FAKE_HANDS_OVERLAP", 1)):
+        assert time.monotonic() < deadline, "the other run never started"
+        time.sleep(0.01)
+    entries = pathlib.Path(args.list).read_text().split()
+    mode = os.environ.get("FAKE_HANDS", "")
+    status = {e: "passed" for e in entries}
+    if mode == "fewer":
+        status.pop(entries[-1])
+    elif mode == "other":
+        status.pop(entries[-1])
+        status["uses_beta.py"] = "passed"
+    elif mode == "extra":
+        status["uses_beta.py"] = "passed"
+    elif mode == "skipped":
+        status[entries[-1]] = "skipped"
+    if mode != "no-report":
+        report = pathlib.Path(args.report_dir)
+        report.mkdir(parents=True, exist_ok=True)
+        (report / f"{args.project}__{args.directory}__script.json").write_text(json.dumps(
+            {"results": [{"file": str(pathlib.Path.cwd() / args.directory / e), "status": s}
+                         for e, s in status.items()]}))
+    print("fake hands ran", *status)
+    """
+)
+
+
+def targeted_run_world(tmp_path: Path, monkeypatch):
+    """``targeted_world`` with the fake Hands runner, run by real processes."""
     root, workspaces, module = targeted_world(tmp_path)
     monkeypatch.setattr(smoke, "WORKSPACES", workspaces)
     monkeypatch.setattr(smoke, "IMPORT_NAMES", {"LibraryA": "librarya"})
     environment = tmp_path / "environment"
+    (environment / "bin").mkdir(parents=True)
+    (environment / "bin" / "python").symlink_to(sys.executable)
     monkeypatch.setattr(
         smoke, "prepare_environment", lambda *a, **k: (environment, False)
     )
-    calls = []
+    hands = root / "PyAutoHands" / "autohands"
+    hands.mkdir(parents=True)
+    (hands / "run_python.py").write_text(FAKE_HANDS)
+
+    # --jobs children are separate processes: give them the same fake world.
+    child = tmp_path / "fake_child.py"
+    child.write_text(FAKE_CHILD)
+    monkeypatch.setenv(
+        "FAKE_SMOKE_TABLE",
+        json.dumps({k: {"directory": s.directory, "chain": list(s.chain)}
+                    for k, s in workspaces.items()}),
+    )
+    monkeypatch.setenv("FAKE_SMOKE_ENV", str(environment))
+    real = smoke._child_command
     monkeypatch.setattr(
-        smoke.subprocess,
-        "run",
+        smoke, "_child_command",
+        lambda *a: [sys.executable, str(child), *real(*a)[3:]],
+    )
+    common = ["--targeted", "--base", "main", "--root", str(root),
+              "--state-dir", str(tmp_path / "state"), "--changed-files"]
+    return root, module, common
+
+
+def reported(run_dir: Path) -> list[str]:
+    (report,) = (run_dir / "report").glob("*__script.json")
+    return [Path(r["file"]).name for r in json.loads(report.read_text())["results"]]
+
+
+def test_targeted_cli_runs_the_filtered_list_through_hands(tmp_path, monkeypatch):
+    root, module, common = targeted_run_world(tmp_path, monkeypatch)
+    calls = []
+    real = subprocess.run
+    monkeypatch.setattr(
+        smoke.subprocess, "run",
         lambda command, **kwargs: calls.append((command, kwargs))
-        or subprocess.CompletedProcess(command, 0),
+        or real(command, **kwargs),
     )
-    monkeypatch.setattr(smoke, "_changed_ranges", lambda *a: [(2, 3)])
-    state = tmp_path / "state"
-    code = smoke.main(
-        ["--targeted", "--changed-files", str(module),
-         "--root", str(root), "--state-dir", str(state)]
-    )
-    assert code == 0
-    (command, kwargs), = calls
-    list_file = state / "smoke-runtime" / "own" / "targeted_smoke_tests.txt"
+    assert smoke.main([*common, str(module)]) == 0
+    command, kwargs = calls[-1]
+    (run_dir,) = (tmp_path / "state" / "smoke-runtime" / "own" / "runs").iterdir()
+    list_file = run_dir / "targeted_smoke_tests.txt"
     assert list_file.read_text().split() == ["uses_alpha.py", "imports_module.py"]
+    assert reported(run_dir) == ["uses_alpha.py", "imports_module.py"]
     assert command[1].endswith(os.path.join("PyAutoHands", "autohands", "run_python.py"))
     assert command[2:] == [
         "own_workspace", "scripts", "--list", str(list_file),
-        "--report-dir", str(root / "own_workspace" / "test-results" / "targeted"),
+        "--report-dir", str(run_dir / "report"),
     ]
     assert kwargs["cwd"] == root / "own_workspace"
+
+
+@pytest.mark.parametrize("jobs", ["1", "2"])
+def test_overlapping_targeted_runs_keep_their_own_selection(tmp_path, monkeypatch, jobs):
+    """PyAutoHeart#402: the second run used to overwrite the first one's list,
+    and the first then passed having run the second one's scripts."""
+    root, _, common = targeted_run_world(tmp_path, monkeypatch)
+    names = ["uses_beta.py", "unrelated.py"]
+    # With --jobs each run also covers the other workspace, so four runners.
+    folders = ["own_workspace", "other_workspace"][: int(jobs)]
+    monkeypatch.setenv("FAKE_HANDS_OVERLAP", str(len(names) * len(folders)))
+    with ThreadPoolExecutor(2) as pool:
+        codes = list(pool.map(
+            lambda name: smoke.main(
+                [*common, *(str(root / f / "scripts" / name) for f in folders),
+                 "--jobs", jobs]
+            ),
+            names,
+        ))
+    assert codes == [0, 0]
+    for key in ("own", "other")[: int(jobs)]:
+        runs = list((tmp_path / "state" / "smoke-runtime" / key / "runs").iterdir())
+        ran = [reported(run) for run in runs]
+        assert sorted(ran) == [["unrelated.py"], ["uses_beta.py"]]
+        for run, scripts in zip(runs, ran):
+            assert (run / "targeted_smoke_tests.txt").read_text().split() == scripts
+            if jobs == "2":
+                assert f"fake hands ran {scripts[0]}" in (run / "smoke.log").read_text()
+
+
+@pytest.mark.parametrize("jobs", ["1", "2"])
+@pytest.mark.parametrize(
+    "mode, message",
+    [
+        ("fewer", "selected, did not run: scripts/imports_module.py"),
+        ("extra", "ran, not selected: scripts/uses_beta.py"),
+        ("other", "ran, not selected: scripts/uses_beta.py"),
+        ("skipped", "selected, did not run: scripts/imports_module.py"),
+        ("no-report", "what ran is unknown"),
+    ],
+)
+def test_running_other_scripts_than_selected_fails(
+    tmp_path, monkeypatch, capfd, mode, message, jobs
+):
+    root, module, common = targeted_run_world(tmp_path, monkeypatch)
+    monkeypatch.setenv("FAKE_HANDS", mode)
+    # A second workspace makes --jobs 2 take the parallel path.
+    other = [str(root / "other_workspace" / "scripts" / "unrelated.py")] * (jobs == "2")
+    assert smoke.main([*common, str(module), *other, "--jobs", jobs]) == 1
+    out = capfd.readouterr().out
+    assert "SELECTION MISMATCH" in out
+    assert message in out
+
+
+def test_jobs_parent_checks_the_selection_not_just_the_list_file(
+    tmp_path, monkeypatch, capfd
+):
+    """A list file changed after it was written agrees with what the child ran,
+    so only the parent, which holds the selection, can see the difference."""
+    root, module, common = targeted_run_world(tmp_path, monkeypatch)
+    wrapped = smoke._child_command
+
+    def tampered(args, key, run_dir):
+        (run_dir / smoke.SCRIPT_LIST_NAME).write_text("uses_beta.py\n")
+        return wrapped(args, key, run_dir)
+
+    monkeypatch.setattr(smoke, "_child_command", tampered)
+    other = root / "other_workspace" / "scripts" / "unrelated.py"
+    assert smoke.main([*common, str(module), str(other), "--jobs", "2"]) == 1
+    assert "ran, not selected: scripts/uses_beta.py" in capfd.readouterr().out
+
+
+def test_a_repeated_list_entry_is_expected_once(tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (tmp_path / "report").mkdir()
+    (tmp_path / "report" / "ws__scripts__script.json").write_text(json.dumps(
+        {"results": [{"file": str(workspace / "scripts" / "a.py"), "status": "failed"}]}
+    ))
+    spec = smoke.WorkspaceSpec("ws", "ws", ())
+    assert smoke.selection_mismatch(tmp_path, workspace, spec, ["a.py", "a.py"]) is None
+
+
+def test_old_run_folders_are_removed_and_recent_ones_kept(tmp_path):
+    old, recent = (smoke.new_run_dir(tmp_path, "own") for _ in range(2))
+    assert old != recent
+    stamp = time.time() - (smoke.RUN_KEEP_DAYS + 1) * 86400
+    os.utime(old, (stamp, stamp))
+    new = smoke.new_run_dir(tmp_path, "own")
+    assert not old.exists()
+    assert recent.is_dir() and new.is_dir()
+
+
+def test_a_missing_or_empty_script_list_is_refused(tmp_path):
+    empty = tmp_path / "empty.txt"
+    empty.write_text("# nothing\n")
+    key = next(iter(smoke.WORKSPACES))
+    for path in (empty, tmp_path / "absent.txt"):
+        with pytest.raises(SystemExit):
+            smoke.main([key, "--script-list", str(path),
+                        "--state-dir", str(tmp_path / "state")])
 
 
 def test_targeted_needs_changed_files():
