@@ -26,9 +26,7 @@ copy → paste, on a laptop or a phone.
 <!-- The line below is auto-updated by .github/workflows/heart-health.yml (everything -->
 <!-- between the heart:begin/heart:end markers is replaced with the rendered strip). -->
 <!-- heart:begin -->
-🟡 Monitoring 35/100 · release **YELLOW** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
-
-**Warnings:** workspace validation failing (cloud#49364399041; counts not ingested — see run)
+🟢 Monitoring 50/100 · release **GREEN** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
 <!-- heart:end -->
 
 ## How PyAutoHeart works
