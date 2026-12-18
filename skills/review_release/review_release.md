@@ -136,14 +136,24 @@ locus. Heart remains the final readiness authority after any fix or refresh.
 
 ### 6. Clear the pending-release chain (successful live run only)
 
-This is the one step in the organism that establishes a release **actually
-published** — `pre_build` dispatches, `/build` coordinates, and neither knows
-the outcome. So this is where the merged-but-unreleased chain is cleared. Run
-it only for a **live** run whose `release` / `release_workspaces` jobs
+Only for a **live** run whose `release` / `release_workspaces` jobs
 succeeded; never for a rehearsal, an unknown mode, or a failed live run.
 
-One verb does the whole sweep, from the PyAutoMind checkout (or a Mind
-worktree — the shared canonical checkout may hold another session's edits):
+The release clears the chain itself. After publishing, PyAutoHands'
+`clear_pending_release_labels` job drops the GitHub labels and dispatches
+PyAutoMind's `release_clear.yml`, which deletes the Mind lines, regenerates the
+dashboard and pushes; a daily `release_clear.yml` run is the backstop
+(PyAutoMind#639). Nightly releases rely on this, because nobody runs this step
+for them. So this step **checks** the clear happened:
+
+- the Hands run's summary shows the labels dropped and `release_clear.yml`
+  dispatched;
+- the latest PyAutoMind `release_clear.yml` run for `<v>` succeeded;
+- the dry run below reports `Mind lines contained in the release: 0`.
+
+If any of those fails, run the sweep by hand, from a PyAutoMind worktree (the
+shared canonical checkout may hold another session's edits), or re-run
+`gh workflow run release_clear.yml -R PyAutoLabs/PyAutoMind -f version=<v>`:
 
 ```bash
 python3 scripts/lifecycle.py clear-released --version <v>        # dry run: the plan
@@ -162,20 +172,20 @@ dispatch are still unreleased:
    regenerates the dashboard (`--apply`).
 2. **GitHub — the label.** Drops the `pending-release` label from every
    released published-set PR, including labelled PRs the ledger never linked
-   (`--remove-labels`; PyAutoHands' release workflow normally already did this
-   half after the publish, so expect mostly no-ops).
+   (`--remove-labels`; normally already done by the release, so expect
+   no-ops).
 3. **Workspace gates.** A `- release-gate: <lib>` on a live `active.md`
    workspace row is the human's to lift: tell the user which tasks the release
    unblocks (they are now free to merge) and delete those lines.
 4. **Confirm and push.** `python3 scripts/lifecycle.py check` (add `--network`
    to have it ask GitHub) must report no `pending-release` line the release
    contains, and the regenerated `dashboard.md` must no longer list those PRs
-   under **Pending release**. Commit and push Mind.
+   under **Pending release**. If you cleared by hand, commit and push Mind.
 
 Only the published set carries the chain (PyAutoNerves, PyAutoFit, PyAutoArray,
 PyAutoGalaxy, PyAutoLens — `PUBLISHED_REPOS` in `scripts/lifecycle.py`). The
 schema and the division of labour are `PyAutoMind/REFERENCE.md` → "The
 pending-release chain".
 
-A release that was dispatched is not a release that published: nothing else may
-clear these keys.
+A release that was dispatched is not a release that published: only a clear
+against the published tag may remove these keys.
