@@ -9,8 +9,9 @@ import pytest
 
 from heart import readiness
 
-# The release-gate libraries (config/repos.yaml); PyAutoCTI joined 2026-11-04.
-LIBS = ["PyAutoNerves", "PyAutoFit", "PyAutoArray", "PyAutoGalaxy", "PyAutoLens", "PyAutoCTI"]
+# The release-gate libraries (config/repos.yaml); PyAutoCTI joined 2026-11-04,
+# PyAutoReduce 2026-12-21.
+LIBS = ["PyAutoNerves", "PyAutoFit", "PyAutoArray", "PyAutoGalaxy", "PyAutoLens", "PyAutoCTI", "PyAutoReduce"]
 
 # Deterministic 40-char main HEAD sha per library; the baseline validation
 # report's commit_shas match these, so the release-validation gate stays GREEN.
@@ -1260,7 +1261,9 @@ def test_token_push_refusal_dominates_staleness():
 
 def test_live_dependency_graph_gives_each_library_its_downstream_dependants():
     deps = readiness.load_dependencies()
-    assert readiness.dependants_of(["PyAutoNerves"], deps) == set(LIBS) - {"PyAutoNerves"}
+    # PyAutoReduce is standalone: nothing here is upstream or downstream of it.
+    assert readiness.dependants_of(["PyAutoNerves"], deps) == set(LIBS) - {"PyAutoNerves", "PyAutoReduce"}
+    assert readiness.dependants_of(["PyAutoReduce"], deps) == set()
     assert readiness.dependants_of(["PyAutoFit"], deps) == {"PyAutoGalaxy", "PyAutoLens", "PyAutoCTI"}
     assert readiness.dependants_of(["PyAutoArray"], deps) == {"PyAutoGalaxy", "PyAutoLens", "PyAutoCTI"}
     assert readiness.dependants_of(["PyAutoGalaxy"], deps) == {"PyAutoLens"}

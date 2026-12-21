@@ -49,14 +49,15 @@ def test_thresholds_have_expected_fields(config):
     assert thresholds["script_timing"]["baseline_window"] >= 3
 
 
-def test_29_repos_polled(config):
+def test_30_repos_polled(config):
     """Sanity check the polled count — bumps need a deliberate update.
     (25 since the CTI resurrection added PyAutoCTI + autocti_workspace +
     autocti_workspace_test to the polled registry; 26 since the Eyes organ
     joined the organism group, PyAutoMind#437; 27 since the Pulse organ
-    joined it, PyAutoMind#463; 28 since Ears, PyAutoBrain#455; 29 since Insight, PyAutoInsight#1.)"""
+    joined it, PyAutoMind#463; 28 since Ears, PyAutoBrain#455; 29 since Insight, PyAutoInsight#1;
+    30 since PyAutoReduce joined the release train, PyAutoHands#358.)"""
     total = sum(len(v) for v in config["repos"].values())
-    assert total == 29, f"expected 29 polled repos, got {total}"
+    assert total == 30, f"expected 30 polled repos, got {total}"
 
 
 def test_cti_is_a_release_gate_library(config):
@@ -68,6 +69,15 @@ def test_cti_is_a_release_gate_library(config):
     assert "PyAutoCTI" in readiness.load_library_names()
     assert "PyAutoCTI" in readiness.load_release_gate_names()
     assert readiness.load_release_gate_names() == readiness.load_library_names()
+
+
+def test_reduce_is_a_release_gate_library(config):
+    """PyAutoReduce joined the lockstep release train on 2026-12-21
+    (PyAutoHands#358): polled and release-gating, and no longer excluded."""
+    from heart import readiness
+
+    assert "PyAutoReduce" in readiness.load_release_gate_names()
+    assert "PyAutoReduce" not in config.get("excluded", [])
 
 
 def _all_names(config):
