@@ -7,7 +7,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:10+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "HowToGalaxy": {
@@ -17,7 +17,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "HowToLens": {
@@ -27,7 +27,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoArray": {
@@ -37,17 +37,17 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoBrain": {
       "repo_state": {
         "ahead": 0,
-        "behind": 8,
+        "behind": 0,
         "branch": "main",
         "dirty_files": 2,
         "dirty_real": 2,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoCTI": {
@@ -57,7 +57,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoEars": {
@@ -67,7 +67,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoEyes": {
@@ -77,7 +77,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoFit": {
@@ -87,7 +87,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoGalaxy": {
@@ -97,17 +97,17 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoHands": {
       "repo_state": {
         "ahead": 0,
-        "behind": 0,
+        "behind": 1,
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoHeart": {
@@ -117,7 +117,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoInsight": {
@@ -127,7 +127,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoLens": {
@@ -137,7 +137,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoMemory": {
@@ -147,7 +147,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoMind": {
@@ -157,7 +157,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoNerves": {
@@ -167,7 +167,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "PyAutoPulse": {
@@ -177,7 +177,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "autocti_workspace": {
@@ -187,7 +187,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "autocti_workspace_test": {
@@ -197,7 +197,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "autofit_workspace": {
@@ -207,7 +207,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "autofit_workspace_developer": {
@@ -217,7 +217,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "autofit_workspace_test": {
@@ -227,7 +227,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "autogalaxy_workspace": {
@@ -237,7 +237,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "autogalaxy_workspace_test": {
@@ -247,7 +247,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "autolens_workspace": {
@@ -257,7 +257,7 @@
         "branch": "main",
         "dirty_files": 1,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "autolens_workspace_developer": {
@@ -267,7 +267,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "autolens_workspace_test": {
@@ -277,7 +277,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     },
     "euclid_strong_lens_modeling_pipeline": {
@@ -287,7 +287,7 @@
         "branch": "main",
         "dirty_files": 0,
         "dirty_real": 0,
-        "ts": "2026-12-21T20:49:11+00:00"
+        "ts": "2026-12-21T22:05:13+00:00"
       }
     }
   },
@@ -2339,7 +2339,7 @@
           "family": "manifest_drift",
           "fresh": true,
           "id": "manifest_drift:coverage",
-          "observed_at": "2026-12-21T20:49:53.653997+00:00",
+          "observed_at": "2026-12-21T22:05:35.630968+00:00",
           "owner": "manifest_drift",
           "source": "snapshot.manifest_drift",
           "status": "green",
@@ -2347,7 +2347,7 @@
           "summary": "Repository manifest drift: green"
         }
       ],
-      "observed_at": "2026-12-21T20:49:53.653997+00:00",
+      "observed_at": "2026-12-21T22:05:35.630968+00:00",
       "state": "ok",
       "summary": "Repository manifest drift: green"
     },
@@ -2716,7 +2716,7 @@
           "family": "profiling_drift",
           "fresh": true,
           "id": "profiling_drift:coverage",
-          "observed_at": "2026-12-21T20:49:28.153269+00:00",
+          "observed_at": "2026-12-21T22:05:21.116351+00:00",
           "owner": "profiling_drift",
           "source": "snapshot.profiling_drift",
           "status": "green",
@@ -2724,7 +2724,7 @@
           "summary": "592 results clean"
         }
       ],
-      "observed_at": "2026-12-21T20:49:28.153269+00:00",
+      "observed_at": "2026-12-21T22:05:21.116351+00:00",
       "state": "ok",
       "summary": "592 results clean"
     },
@@ -2740,7 +2740,7 @@
           "family": "required_workflow_drift",
           "fresh": true,
           "id": "required_workflow_drift:coverage",
-          "observed_at": "2026-12-21T20:49:33.180307+00:00",
+          "observed_at": "2026-12-21T22:05:25.049553+00:00",
           "owner": "required_workflow_drift",
           "source": "snapshot.required_workflow_drift",
           "status": "green",
@@ -2748,7 +2748,7 @@
           "summary": "Required workflow coverage: green"
         }
       ],
-      "observed_at": "2026-12-21T20:49:33.180307+00:00",
+      "observed_at": "2026-12-21T22:05:25.049553+00:00",
       "state": "ok",
       "summary": "Required workflow coverage: green"
     },
@@ -50991,21 +50991,6 @@
         {
           "action": {
             "kind": "prompt",
-            "label": "inspect finding",
-            "payload": "Use the health and release skills to inspect private local finding. For missing evidence, use the documented validation or install-verification procedure in the required environment, ingest results and re-assess. A rehearsal is not authorization to publish a release."
-          },
-          "applicability_reason": null,
-          "family": "validation_report",
-          "id": "validation_report:private:fc3ac52403afd3df",
-          "observed_at": "2026-12-21T10:20:58.994171+00:00",
-          "source": "devbox",
-          "status": "red",
-          "subject": "Local observation (private details)",
-          "summary": "Inspect full evidence on the dev box; private paths omitted"
-        },
-        {
-          "action": {
-            "kind": "prompt",
             "label": "inspect release validation",
             "payload": "Use the release skill. Review the current release-validation evidence and failing stages; plan any repair or rehearsal through the existing gates. Do not publish a release."
           },
@@ -51016,12 +51001,12 @@
           "family": "validation_report",
           "fresh": true,
           "id": "validation_report:coverage",
-          "observed_at": "2026-12-21T10:20:58.994171+00:00",
+          "observed_at": "2026-12-21T22:05:23.571500+00:00",
           "owner": "validation_report",
           "source": "snapshot.validation_report",
           "status": "red",
           "subject": "Release validation",
-          "summary": "NOT release_ready \u2014 v2026.12.21.1.dev94001  profile=release  (2026-12-21T10:20:58.994171+00:00)"
+          "summary": "NOT release_ready \u2014 v2026.12.21.1.dev94101  profile=release  (2026-12-21T22:05:23.571500+00:00)"
         },
         {
           "action": {
@@ -51034,27 +51019,170 @@
           "blocked_reason": null,
           "evidence": {
             "profile": "release",
-            "run_url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50714107706",
+            "run_url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50899300935",
             "status": "fail"
           },
           "family": "validation_report",
           "fresh": true,
-          "id": "validation_report:validation_report/stages/integrate:https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50714107706",
-          "observed_at": "2026-12-21T10:20:58.994171+00:00",
+          "id": "validation_report:validation_report/stages/integrate:https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50899300935",
+          "observed_at": "2026-12-21T22:05:23.571500+00:00",
           "owner": "validation_report",
           "source": "snapshot.validation_report:validation_report/stages/integrate",
           "status": "red",
           "subject": "validation_report/stages/integrate",
           "summary": "fail"
+        },
+        {
+          "action": {
+            "kind": "prompt",
+            "label": "inspect finding",
+            "payload": "Use the health and release skills to inspect verify_install FAILED. For missing evidence, use the documented validation or install-verification procedure in the required environment, ingest results and re-assess. A rehearsal is not authorization to publish a release."
+          },
+          "applicability_reason": null,
+          "applicable": true,
+          "blocked_reason": null,
+          "evidence": {
+            "log_url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50899300935",
+            "project": null,
+            "reason": "verify_install FAILED",
+            "script": "verify_install",
+            "state": "red"
+          },
+          "family": "validation_report",
+          "fresh": true,
+          "id": "validation_report:verify_install FAILED:",
+          "observed_at": "2026-12-21T22:05:23.571500+00:00",
+          "owner": "validation_report",
+          "source": "snapshot.validation_report:validation_report/failures/0",
+          "status": "red",
+          "subject": "verify_install FAILED",
+          "summary": "verify_install FAILED"
         }
       ],
-      "observed_at": "2026-12-21T10:20:58.994171+00:00",
+      "observed_at": "2026-12-21T22:05:23.571500+00:00",
       "state": "fail",
-      "summary": "NOT release_ready \u2014 v2026.12.21.1.dev94001  profile=release  (2026-12-21T10:20:58.994171+00:00)"
+      "summary": "NOT release_ready \u2014 v2026.12.21.1.dev94101  profile=release  (2026-12-21T22:05:23.571500+00:00)"
     },
     "verify_install": {
       "details": [],
       "monitoring_checks": [
+        {
+          "action": {
+            "kind": "prompt",
+            "label": "inspect finding",
+            "payload": "Use the health and release skills to inspect F. For missing evidence, use the documented validation or install-verification procedure in the required environment, ingest results and re-assess. A rehearsal is not authorization to publish a release."
+          },
+          "applicability_reason": null,
+          "applicable": true,
+          "blocked_reason": null,
+          "evidence": {
+            "check": "F",
+            "detail": "colab gate: coolest (autolens/interop/coolest.py:254)",
+            "status": "FAIL"
+          },
+          "family": "verify_install",
+          "fresh": true,
+          "id": "verify_install:F:",
+          "observed_at": "2026-12-21T21:14:39.596573+00:00",
+          "owner": "verify_install",
+          "source": "snapshot.verify_install:verify_install/checks/8",
+          "status": "red",
+          "subject": "F",
+          "summary": "colab gate: coolest (autolens/interop/coolest.py:254)"
+        },
+        {
+          "action": {
+            "kind": "prompt",
+            "label": "inspect finding",
+            "payload": "Use the health and release skills to inspect Install verification. For missing evidence, use the documented validation or install-verification procedure in the required environment, ingest results and re-assess. A rehearsal is not authorization to publish a release."
+          },
+          "applicability_reason": null,
+          "applicable": true,
+          "blocked_reason": null,
+          "evidence": null,
+          "family": "verify_install",
+          "fresh": true,
+          "id": "verify_install:coverage",
+          "observed_at": "2026-12-21T21:14:39.596573+00:00",
+          "owner": "verify_install",
+          "source": "snapshot.verify_install",
+          "status": "red",
+          "subject": "Install verification",
+          "summary": "FAILED (testpypi; F)  (2026-12-21T21:14:39.596573+00:00)"
+        },
+        {
+          "action": {
+            "kind": "prompt",
+            "label": "inspect finding",
+            "payload": "Use the health and release skills to inspect verify_install. For missing evidence, use the documented validation or install-verification procedure in the required environment, ingest results and re-assess. A rehearsal is not authorization to publish a release."
+          },
+          "applicability_reason": null,
+          "applicable": true,
+          "blocked_reason": null,
+          "evidence": {
+            "check_b_version": "2026.12.21.1.dev94101",
+            "checks": [
+              {
+                "check": "A",
+                "detail": "pip install + start_here.py + welcome.py",
+                "status": "PASS"
+              },
+              {
+                "check": "B",
+                "detail": "python3.12 installed + imported autolens==2026.12.21.1.dev94101",
+                "status": "PASS"
+              },
+              {
+                "check": "B",
+                "detail": "python3.13 installed + imported autolens==2026.12.21.1.dev94101",
+                "status": "PASS"
+              },
+              {
+                "check": "B",
+                "detail": "python3.11 rejected autolens==2026.12.21.1.dev94101 (Requires-Python >=3.12)",
+                "status": "PASS"
+              },
+              {
+                "check": "B",
+                "detail": "python3.11 refused the unpinned install",
+                "status": "PASS"
+              },
+              {
+                "check": "C",
+                "detail": "conda not on PATH",
+                "status": "SKIP"
+              },
+              {
+                "check": "D",
+                "detail": "autolens[optional]==2026.12.21.1.dev94101 resolved + imports (python 3.13.18)",
+                "status": "PASS"
+              },
+              {
+                "check": "E",
+                "detail": "all 5 libs installed at 2026.2.26.4 via explicit pin (python3.12)",
+                "status": "PASS"
+              },
+              {
+                "check": "F",
+                "detail": "colab gate: coolest (autolens/interop/coolest.py:254)",
+                "status": "FAIL"
+              }
+            ],
+            "index": "testpypi",
+            "ready": false,
+            "ts": "2026-12-21T21:14:39.596573+00:00",
+            "version": "2026.12.21.1.dev94101"
+          },
+          "family": "verify_install",
+          "fresh": true,
+          "id": "verify_install:verify_install:",
+          "observed_at": "2026-12-21T21:14:39.596573+00:00",
+          "owner": "verify_install",
+          "source": "snapshot.verify_install:verify_install",
+          "status": "red",
+          "subject": "verify_install",
+          "summary": "red"
+        },
         {
           "action": {
             "kind": "prompt",
@@ -51072,7 +51200,7 @@
           "family": "verify_install",
           "fresh": true,
           "id": "verify_install:C:",
-          "observed_at": "2026-12-21T02:32:18.901595+00:00",
+          "observed_at": "2026-12-21T21:14:39.596573+00:00",
           "owner": "verify_install",
           "source": "snapshot.verify_install:verify_install/checks/5",
           "status": "grey",
@@ -51092,7 +51220,7 @@
           "family": "verify_install",
           "fresh": true,
           "id": "verify_install:A:",
-          "observed_at": "2026-12-21T02:32:18.901595+00:00",
+          "observed_at": "2026-12-21T21:14:39.596573+00:00",
           "owner": "verify_install",
           "source": "snapshot.verify_install:verify_install/checks/0",
           "status": "green",
@@ -51106,18 +51234,18 @@
           "blocked_reason": null,
           "evidence": {
             "check": "B",
-            "detail": "python3.12 installed + imported autolens==2026.12.21.1.dev94001",
+            "detail": "python3.12 installed + imported autolens==2026.12.21.1.dev94101",
             "status": "PASS"
           },
           "family": "verify_install",
           "fresh": true,
           "id": "verify_install:B:",
-          "observed_at": "2026-12-21T02:32:18.901595+00:00",
+          "observed_at": "2026-12-21T21:14:39.596573+00:00",
           "owner": "verify_install",
           "source": "snapshot.verify_install:verify_install/checks/1",
           "status": "green",
           "subject": "B",
-          "summary": "python3.12 installed + imported autolens==2026.12.21.1.dev94001"
+          "summary": "python3.12 installed + imported autolens==2026.12.21.1.dev94101"
         },
         {
           "action": null,
@@ -51126,18 +51254,18 @@
           "blocked_reason": null,
           "evidence": {
             "check": "D",
-            "detail": "autolens[optional]==2026.12.21.1.dev94001 resolved + imports (python 3.13.18)",
+            "detail": "autolens[optional]==2026.12.21.1.dev94101 resolved + imports (python 3.13.18)",
             "status": "PASS"
           },
           "family": "verify_install",
           "fresh": true,
           "id": "verify_install:D:",
-          "observed_at": "2026-12-21T02:32:18.901595+00:00",
+          "observed_at": "2026-12-21T21:14:39.596573+00:00",
           "owner": "verify_install",
           "source": "snapshot.verify_install:verify_install/checks/6",
           "status": "green",
           "subject": "D",
-          "summary": "autolens[optional]==2026.12.21.1.dev94001 resolved + imports (python 3.13.18)"
+          "summary": "autolens[optional]==2026.12.21.1.dev94101 resolved + imports (python 3.13.18)"
         },
         {
           "action": null,
@@ -51152,53 +51280,17 @@
           "family": "verify_install",
           "fresh": true,
           "id": "verify_install:E:",
-          "observed_at": "2026-12-21T02:32:18.901595+00:00",
+          "observed_at": "2026-12-21T21:14:39.596573+00:00",
           "owner": "verify_install",
           "source": "snapshot.verify_install:verify_install/checks/7",
           "status": "green",
           "subject": "E",
           "summary": "all 5 libs installed at 2026.2.26.4 via explicit pin (python3.12)"
-        },
-        {
-          "action": null,
-          "applicability_reason": null,
-          "applicable": true,
-          "blocked_reason": null,
-          "evidence": {
-            "check": "F",
-            "detail": "Colab manifest live 2026-12-21; 82 Colab-provided, 12 extras, 42 imports probed",
-            "status": "PASS"
-          },
-          "family": "verify_install",
-          "fresh": true,
-          "id": "verify_install:F:",
-          "observed_at": "2026-12-21T02:32:18.901595+00:00",
-          "owner": "verify_install",
-          "source": "snapshot.verify_install:verify_install/checks/8",
-          "status": "green",
-          "subject": "F",
-          "summary": "Colab manifest live 2026-12-21; 82 Colab-provided, 12 extras, 42 imports probed"
-        },
-        {
-          "action": null,
-          "applicability_reason": null,
-          "applicable": true,
-          "blocked_reason": null,
-          "evidence": null,
-          "family": "verify_install",
-          "fresh": true,
-          "id": "verify_install:coverage",
-          "observed_at": "2026-12-21T02:32:18.901595+00:00",
-          "owner": "verify_install",
-          "source": "snapshot.verify_install",
-          "status": "green",
-          "subject": "Install verification",
-          "summary": "passed (testpypi; last run 2026-12-21T02:32:18.901595+00:00)"
         }
       ],
-      "observed_at": "2026-12-21T02:32:18.901595+00:00",
-      "state": "unobserved",
-      "summary": "passed (testpypi; last run 2026-12-21T02:32:18.901595+00:00)"
+      "observed_at": "2026-12-21T21:14:39.596573+00:00",
+      "state": "fail",
+      "summary": "FAILED (testpypi; F)  (2026-12-21T21:14:39.596573+00:00)"
     },
     "version_skew": {
       "details": [],
@@ -51218,7 +51310,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:HowToFit:",
-          "observed_at": "2026-12-21T20:49:31.308876+00:00",
+          "observed_at": "2026-12-21T22:05:23.884260+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/3",
           "status": "green",
@@ -51240,7 +51332,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:HowToGalaxy:",
-          "observed_at": "2026-12-21T20:49:31.308876+00:00",
+          "observed_at": "2026-12-21T22:05:23.884260+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/4",
           "status": "green",
@@ -51262,7 +51354,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:HowToLens:",
-          "observed_at": "2026-12-21T20:49:31.308876+00:00",
+          "observed_at": "2026-12-21T22:05:23.884260+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/5",
           "status": "green",
@@ -51284,7 +51376,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:autofit_workspace:",
-          "observed_at": "2026-12-21T20:49:31.308876+00:00",
+          "observed_at": "2026-12-21T22:05:23.884260+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/0",
           "status": "green",
@@ -51306,7 +51398,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:autogalaxy_workspace:",
-          "observed_at": "2026-12-21T20:49:31.308876+00:00",
+          "observed_at": "2026-12-21T22:05:23.884260+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/1",
           "status": "green",
@@ -51328,7 +51420,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:autolens_workspace:",
-          "observed_at": "2026-12-21T20:49:31.308876+00:00",
+          "observed_at": "2026-12-21T22:05:23.884260+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/2",
           "status": "green",
@@ -51344,7 +51436,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:coverage",
-          "observed_at": "2026-12-21T20:49:31.308876+00:00",
+          "observed_at": "2026-12-21T22:05:23.884260+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew",
           "status": "green",
@@ -51366,7 +51458,7 @@
           "family": "version_skew",
           "fresh": true,
           "id": "version_skew:euclid_strong_lens_modeling_pipeline:",
-          "observed_at": "2026-12-21T20:49:31.308876+00:00",
+          "observed_at": "2026-12-21T22:05:23.884260+00:00",
           "owner": "version_skew",
           "source": "snapshot.version_skew:version_skew/workspaces/6",
           "status": "green",
@@ -51374,7 +51466,7 @@
           "summary": "OK"
         }
       ],
-      "observed_at": "2026-12-21T20:49:31.308876+00:00",
+      "observed_at": "2026-12-21T22:05:23.884260+00:00",
       "state": "ok",
       "summary": "all floors satisfiable"
     },
@@ -51559,9 +51651,6 @@
     "worktree_drift": {
       "details": [
         "fixed-stage-problems-2b/autolens_inference: 10 uncommitted file(s) in task worktree",
-        "homeostasis-activity/PyAutoBrain: 9 uncommitted file(s) in task worktree",
-        "reduction-research-ladder/PyAutoCortex: 5 uncommitted file(s) in task worktree",
-        "reduction-research-ladder/PyAutoBrain: 8 uncommitted file(s) in task worktree",
         "PyAutoBrain: 2 uncommitted file(s) in canonical checkout",
         "autolens_workspace: 1 uncommitted file(s) in canonical checkout"
       ],
@@ -51576,63 +51665,12 @@
           "evidence": "fixed-stage-problems-2b/autolens_inference",
           "id": "drift:dirty:fixed-stage-problems-2b/autolens_inference",
           "key": "dirty",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
+          "observed_at": "2026-12-21T22:05:35.763913+00:00",
           "reason": "10 uncommitted file(s) in task worktree",
           "release_severity": null,
           "source": "local worktree inventory",
           "state": "warn",
           "subject": "fixed-stage-problems-2b/autolens_inference"
-        },
-        {
-          "action": {
-            "kind": "prompt",
-            "label": "triage drift",
-            "payload": "Use the health skill. Inspect worktree drift: homeostasis-activity/PyAutoBrain \u2014 9 uncommitted file(s) in task worktree. Run pyauto-heart fix drift for context; reconcile active claims, preserve user edits and obtain approval before cleanup."
-          },
-          "affects_release": false,
-          "evidence": "homeostasis-activity/PyAutoBrain",
-          "id": "drift:dirty:homeostasis-activity/PyAutoBrain",
-          "key": "dirty",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
-          "reason": "9 uncommitted file(s) in task worktree",
-          "release_severity": null,
-          "source": "local worktree inventory",
-          "state": "warn",
-          "subject": "homeostasis-activity/PyAutoBrain"
-        },
-        {
-          "action": {
-            "kind": "prompt",
-            "label": "triage drift",
-            "payload": "Use the health skill. Inspect worktree drift: reduction-research-ladder/PyAutoCortex \u2014 5 uncommitted file(s) in task worktree. Run pyauto-heart fix drift for context; reconcile active claims, preserve user edits and obtain approval before cleanup."
-          },
-          "affects_release": false,
-          "evidence": "reduction-research-ladder/PyAutoCortex",
-          "id": "drift:dirty:reduction-research-ladder/PyAutoCortex",
-          "key": "dirty",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
-          "reason": "5 uncommitted file(s) in task worktree",
-          "release_severity": null,
-          "source": "local worktree inventory",
-          "state": "warn",
-          "subject": "reduction-research-ladder/PyAutoCortex"
-        },
-        {
-          "action": {
-            "kind": "prompt",
-            "label": "triage drift",
-            "payload": "Use the health skill. Inspect worktree drift: reduction-research-ladder/PyAutoBrain \u2014 8 uncommitted file(s) in task worktree. Run pyauto-heart fix drift for context; reconcile active claims, preserve user edits and obtain approval before cleanup."
-          },
-          "affects_release": false,
-          "evidence": "reduction-research-ladder/PyAutoBrain",
-          "id": "drift:dirty:reduction-research-ladder/PyAutoBrain",
-          "key": "dirty",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
-          "reason": "8 uncommitted file(s) in task worktree",
-          "release_severity": null,
-          "source": "local worktree inventory",
-          "state": "warn",
-          "subject": "reduction-research-ladder/PyAutoBrain"
         },
         {
           "action": {
@@ -51644,7 +51682,7 @@
           "evidence": "PyAutoBrain",
           "id": "drift:canonical_dirty:PyAutoBrain",
           "key": "canonical_dirty",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
+          "observed_at": "2026-12-21T22:05:35.763913+00:00",
           "reason": "2 uncommitted file(s) in canonical checkout",
           "release_severity": null,
           "source": "local worktree inventory",
@@ -51661,7 +51699,7 @@
           "evidence": "autolens_workspace",
           "id": "drift:canonical_dirty:autolens_workspace",
           "key": "canonical_dirty",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
+          "observed_at": "2026-12-21T22:05:35.763913+00:00",
           "reason": "1 uncommitted file(s) in canonical checkout",
           "release_severity": null,
           "source": "local worktree inventory",
@@ -51670,56 +51708,6 @@
         }
       ],
       "monitoring_checks": [
-        {
-          "action": {
-            "kind": "prompt",
-            "label": "inspect finding",
-            "payload": "Use the health and repo-cleanup skills. Inspect PyAutoBrain in the canonical checkout and active task ledger on the dev box. Preserve edits and claims; refresh with pyauto-heart tick and publish with pyauto-heart publish. Do not delete, reset, merge or close work without authorization."
-          },
-          "applicability_reason": null,
-          "applicable": true,
-          "blocked_reason": null,
-          "evidence": {
-            "dirty_files": 9,
-            "repo": "PyAutoBrain",
-            "state": "red",
-            "worktree": "homeostasis-activity"
-          },
-          "family": "worktree_drift",
-          "fresh": true,
-          "id": "worktree_drift:PyAutoBrain:",
-          "observed_at": "2026-12-21T20:49:24.873682+00:00",
-          "owner": "worktree_drift",
-          "source": "snapshot.worktree_drift:worktree_drift/dirty/1",
-          "status": "red",
-          "subject": "PyAutoBrain",
-          "summary": "red"
-        },
-        {
-          "action": {
-            "kind": "prompt",
-            "label": "inspect finding",
-            "payload": "Use the health and repo-cleanup skills. Inspect PyAutoCortex in the canonical checkout and active task ledger on the dev box. Preserve edits and claims; refresh with pyauto-heart tick and publish with pyauto-heart publish. Do not delete, reset, merge or close work without authorization."
-          },
-          "applicability_reason": null,
-          "applicable": true,
-          "blocked_reason": null,
-          "evidence": {
-            "dirty_files": 5,
-            "repo": "PyAutoCortex",
-            "state": "red",
-            "worktree": "reduction-research-ladder"
-          },
-          "family": "worktree_drift",
-          "fresh": true,
-          "id": "worktree_drift:PyAutoCortex:",
-          "observed_at": "2026-12-21T20:49:24.873682+00:00",
-          "owner": "worktree_drift",
-          "source": "snapshot.worktree_drift:worktree_drift/dirty/2",
-          "status": "red",
-          "subject": "PyAutoCortex",
-          "summary": "red"
-        },
         {
           "action": {
             "kind": "prompt",
@@ -51738,7 +51726,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "worktree_drift:autolens_inference:",
-          "observed_at": "2026-12-21T20:49:24.873682+00:00",
+          "observed_at": "2026-12-21T22:05:18.763951+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift:worktree_drift/dirty/0",
           "status": "red",
@@ -51757,12 +51745,12 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "worktree_drift:coverage",
-          "observed_at": "2026-12-21T20:49:24.873682+00:00",
+          "observed_at": "2026-12-21T22:05:18.763951+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "red",
           "subject": "Worktree drift",
-          "summary": "2 orphan / 0 missing / 4 dirty"
+          "summary": "3 orphan / 0 missing / 1 dirty"
         },
         {
           "action": {
@@ -51777,7 +51765,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "drift:canonical_dirty:PyAutoBrain",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
+          "observed_at": "2026-12-21T22:05:35.763913+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "yellow",
@@ -51797,7 +51785,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "drift:canonical_dirty:autolens_workspace",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
+          "observed_at": "2026-12-21T22:05:35.763913+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "yellow",
@@ -51817,7 +51805,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "drift:dirty:fixed-stage-problems-2b/autolens_inference",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
+          "observed_at": "2026-12-21T22:05:35.763913+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift",
           "status": "yellow",
@@ -51827,62 +51815,17 @@
         {
           "action": {
             "kind": "prompt",
-            "label": "triage drift",
-            "payload": "Use the health skill. Inspect worktree drift: homeostasis-activity/PyAutoBrain \u2014 9 uncommitted file(s) in task worktree. Run pyauto-heart fix drift for context; reconcile active claims, preserve user edits and obtain approval before cleanup."
+            "label": "inspect finding",
+            "payload": "Use the health and repo-cleanup skills. Inspect private local finding in the canonical checkout and active task ledger on the dev box. Preserve edits and claims; refresh with pyauto-heart tick and publish with pyauto-heart publish. Do not delete, reset, merge or close work without authorization."
           },
           "applicability_reason": null,
-          "applicable": true,
-          "blocked_reason": null,
-          "evidence": "homeostasis-activity/PyAutoBrain",
           "family": "worktree_drift",
-          "fresh": true,
-          "id": "drift:dirty:homeostasis-activity/PyAutoBrain",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
-          "owner": "worktree_drift",
-          "source": "snapshot.worktree_drift",
+          "id": "worktree_drift:private:2ba33a95c55e6d3b",
+          "observed_at": "2026-12-21T22:05:35.763913+00:00",
+          "source": "devbox",
           "status": "yellow",
-          "subject": "homeostasis-activity/PyAutoBrain",
-          "summary": "9 uncommitted file(s) in task worktree"
-        },
-        {
-          "action": {
-            "kind": "prompt",
-            "label": "triage drift",
-            "payload": "Use the health skill. Inspect worktree drift: reduction-research-ladder/PyAutoBrain \u2014 8 uncommitted file(s) in task worktree. Run pyauto-heart fix drift for context; reconcile active claims, preserve user edits and obtain approval before cleanup."
-          },
-          "applicability_reason": null,
-          "applicable": true,
-          "blocked_reason": null,
-          "evidence": "reduction-research-ladder/PyAutoBrain",
-          "family": "worktree_drift",
-          "fresh": true,
-          "id": "drift:dirty:reduction-research-ladder/PyAutoBrain",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
-          "owner": "worktree_drift",
-          "source": "snapshot.worktree_drift",
-          "status": "yellow",
-          "subject": "reduction-research-ladder/PyAutoBrain",
-          "summary": "8 uncommitted file(s) in task worktree"
-        },
-        {
-          "action": {
-            "kind": "prompt",
-            "label": "triage drift",
-            "payload": "Use the health skill. Inspect worktree drift: reduction-research-ladder/PyAutoCortex \u2014 5 uncommitted file(s) in task worktree. Run pyauto-heart fix drift for context; reconcile active claims, preserve user edits and obtain approval before cleanup."
-          },
-          "applicability_reason": null,
-          "applicable": true,
-          "blocked_reason": null,
-          "evidence": "reduction-research-ladder/PyAutoCortex",
-          "family": "worktree_drift",
-          "fresh": true,
-          "id": "drift:dirty:reduction-research-ladder/PyAutoCortex",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
-          "owner": "worktree_drift",
-          "source": "snapshot.worktree_drift",
-          "status": "yellow",
-          "subject": "reduction-research-ladder/PyAutoCortex",
-          "summary": "5 uncommitted file(s) in task worktree"
+          "subject": "Local observation (private details)",
+          "summary": "Inspect full evidence on the dev box; private paths omitted"
         },
         {
           "action": {
@@ -51893,7 +51836,7 @@
           "applicability_reason": null,
           "family": "worktree_drift",
           "id": "worktree_drift:private:ee2bb6c62f6b2c39",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
+          "observed_at": "2026-12-21T22:05:35.763913+00:00",
           "source": "devbox",
           "status": "yellow",
           "subject": "Local observation (private details)",
@@ -51908,11 +51851,35 @@
           "applicability_reason": null,
           "family": "worktree_drift",
           "id": "worktree_drift:private:ce0f6630bd3c037d",
-          "observed_at": "2026-12-21T20:49:56.765220+00:00",
+          "observed_at": "2026-12-21T22:05:35.763913+00:00",
           "source": "devbox",
           "status": "yellow",
           "subject": "Local observation (private details)",
           "summary": "Inspect full evidence on the dev box; private paths omitted"
+        },
+        {
+          "action": {
+            "kind": "prompt",
+            "label": "inspect finding",
+            "payload": "Use the health and repo-cleanup skills. Inspect PyAutoBrain in the canonical checkout and active task ledger on the dev box. Preserve edits and claims; refresh with pyauto-heart tick and publish with pyauto-heart publish. Do not delete, reset, merge or close work without authorization."
+          },
+          "applicability_reason": null,
+          "applicable": true,
+          "blocked_reason": null,
+          "evidence": {
+            "dirty_files": 2,
+            "repo": "PyAutoBrain",
+            "state": "yellow"
+          },
+          "family": "worktree_drift",
+          "fresh": true,
+          "id": "worktree_drift:PyAutoBrain:",
+          "observed_at": "2026-12-21T22:05:18.763951+00:00",
+          "owner": "worktree_drift",
+          "source": "snapshot.worktree_drift:worktree_drift/canonical_dirty/0",
+          "status": "yellow",
+          "subject": "PyAutoBrain",
+          "summary": "yellow"
         },
         {
           "action": {
@@ -51931,7 +51898,7 @@
           "family": "worktree_drift",
           "fresh": true,
           "id": "worktree_drift:autolens_workspace:",
-          "observed_at": "2026-12-21T20:49:24.873682+00:00",
+          "observed_at": "2026-12-21T22:05:18.763951+00:00",
           "owner": "worktree_drift",
           "source": "snapshot.worktree_drift:worktree_drift/canonical_dirty/1",
           "status": "yellow",
@@ -51946,8 +51913,23 @@
           },
           "applicability_reason": null,
           "family": "worktree_drift",
+          "id": "worktree_drift:private:8eb8fcbf67f16ed3",
+          "observed_at": "2026-12-21T22:05:18.763951+00:00",
+          "source": "devbox",
+          "status": "yellow",
+          "subject": "Local observation (private details)",
+          "summary": "Inspect full evidence on the dev box; private paths omitted"
+        },
+        {
+          "action": {
+            "kind": "prompt",
+            "label": "inspect finding",
+            "payload": "Use the health and repo-cleanup skills. Inspect private local finding in the canonical checkout and active task ledger on the dev box. Preserve edits and claims; refresh with pyauto-heart tick and publish with pyauto-heart publish. Do not delete, reset, merge or close work without authorization."
+          },
+          "applicability_reason": null,
+          "family": "worktree_drift",
           "id": "worktree_drift:private:b22c2ab3d9aedf3f",
-          "observed_at": "2026-12-21T20:49:24.873682+00:00",
+          "observed_at": "2026-12-21T22:05:18.763951+00:00",
           "source": "devbox",
           "status": "yellow",
           "subject": "Local observation (private details)",
@@ -51962,17 +51944,17 @@
           "applicability_reason": null,
           "family": "worktree_drift",
           "id": "worktree_drift:private:37072f61b326d3c9",
-          "observed_at": "2026-12-21T20:49:24.873682+00:00",
+          "observed_at": "2026-12-21T22:05:18.763951+00:00",
           "source": "devbox",
           "status": "yellow",
           "subject": "Local observation (private details)",
           "summary": "Inspect full evidence on the dev box; private paths omitted"
         }
       ],
-      "observed_at": "2026-12-21T20:49:24.873682+00:00",
+      "observed_at": "2026-12-21T22:05:18.763951+00:00",
       "state": "fail",
-      "summary": "2 orphan / 0 missing / 4 dirty"
+      "summary": "3 orphan / 0 missing / 1 dirty"
     }
   },
-  "ts": "2026-12-21T20:49:56.765220+00:00"
+  "ts": "2026-12-21T22:05:35.763913+00:00"
 }
