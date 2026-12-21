@@ -33,6 +33,15 @@ does not trust the shell that launched it:
   finished environments non-relocatable). The previous complete environment is
   retained as a rollback backup until preflight succeeds, so a failed rebuild
   restores it intact.
+- The lock is a reader/writer lock held for the whole run, not only the build
+  (PyAutoHeart#409): a run keeps it shared while its scripts import from the
+  environment, and a rebuild (`--rebuild`, a changed fingerprint or a failed
+  preflight) takes it exclusive, so it waits for those runs to finish and
+  they wait for it. A waiting run prints `waiting for …` once and blocks; it
+  never fails for overlap.
+  The cache key is the workspace and the Python minor version, not the task
+  root, so roots whose fingerprints differ take turns: a rebuild from one
+  waits while runs from another keep using the environment.
 - Runtime `PYTHONPATH` is replaced with the selected local library roots plus
   `PyAutoHands/autohands`; it is not extended from the ambient shell. Current
   source edits therefore win over cached site-packages without allowing an
@@ -69,6 +78,12 @@ model schema evolved since the cached run, the header no longer matches
 `model.unique_prior_paths` and `Sample.parameter_lists_for_paths` raises
 `KeyError`. Workspaces are templates with no long-term real results, so wipe
 `output/*` (glob — **not** `output` itself, which is tracked via its `.gitignore`).
+
+Only a full run wipes, and only under the checkout's exclusive `output/` lock
+(a `flock` on the workspace directory itself, so a task root's symlink to the
+shared checkout shares it): it waits for any targeted run of that checkout,
+which holds the lock shared because its scripts may read an earlier script's
+output, to finish first (PyAutoHeart#409).
 
 ## Running the scripts
 

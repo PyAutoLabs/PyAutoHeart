@@ -31,7 +31,7 @@ import uuid
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
+from typing import Iterable, Iterator, Mapping, Sequence
 
 import yaml
 from heart import _workspace
@@ -503,23 +503,150 @@ def _safe_remove_environment(path: Path, cache_root: Path) -> None:
         shutil.rmtree(path)
 
 
+# ---------------------------------------------------------------------------
+# Sharing an environment or a checkout between runs (PyAutoHeart#409)
+#
+# The environment cache is shared by every session on the machine, and an
+# unclaimed workspace in a task root is a symlink to the shared checkout. Both
+# are reader/writer locked with flock: a run holds a *shared* lock while its
+# scripts use the environment or the checkout's output/, and replacing the
+# environment or wiping output/ needs the *exclusive* lock, so it waits for the
+# runs using it to finish (and they wait for it). Waiting, not failing: a
+# smoke run is unattended, and refusing would turn ordinary overlap into a red
+# run. Lock order is always environment, then output/; nothing waits for an
+# environment while it holds an output/ lock, so the two cannot deadlock.
+# ---------------------------------------------------------------------------
+
+
+def _flock(fd: int, operation: int, waiting_for: str) -> None:
+    """Take ``operation`` (``LOCK_SH`` or ``LOCK_EX``) on ``fd``, blocking;
+    when another run holds it, say once what this run is waiting for."""
+    try:
+        fcntl.flock(fd, operation | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print(f"waiting for {waiting_for}", flush=True)
+        fcntl.flock(fd, operation)
+
+
 @contextlib.contextmanager
-def _environment_lock(target: Path):
-    """Serialise preparation without placing a lock inside the replaceable env."""
+def _environment_lock_file(target: Path):
+    """The environment's lock file, open and unlocked. It sits beside the
+    environment, never inside the directory a rebuild replaces."""
     target.parent.mkdir(parents=True, exist_ok=True)
     lock_path = target.parent / f".{target.name}.lock"
     with lock_path.open("a+") as stream:
-        fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        yield stream.fileno()  # closing the file drops any lock still held
 
 
 def _prune_abandoned_stages(target: Path, cache_root: Path) -> None:
     """Clean staging directories left by the pre-v1, relocatable-venv prototype."""
     for stale in target.parent.glob(f".{target.name}.build-*"):
         _safe_remove_environment(stale, cache_root)
+
+
+def _reusable(
+    target: Path,
+    fingerprint: Mapping,
+    organism_root: Path,
+    spec: WorkspaceSpec,
+    state_root: Path,
+) -> bool:
+    if not cache_matches(target, fingerprint):
+        return False
+    try:
+        _preflight(target, organism_root, spec, state_root)
+        return True
+    except (SmokeEnvironmentError, subprocess.CalledProcessError, OSError):
+        print(f"[{spec.key}] cached environment failed preflight; rebuilding")
+        return False
+
+
+def _build_environment(
+    target: Path,
+    cache_root: Path,
+    fingerprint: Mapping,
+    organism_root: Path,
+    state_root: Path,
+    spec: WorkspaceSpec,
+    identity: Mapping,
+    python: str,
+) -> None:
+    """Build ``target`` from scratch. The caller holds the exclusive lock."""
+    _prune_abandoned_stages(target, cache_root)
+    # A venv is not relocatable: console-script shebangs embed its creation
+    # path. Build at the final path under a lock, retaining the previous
+    # complete environment as a rollback backup until preflight succeeds.
+    backup = target.with_name(f".{target.name}.old-{uuid.uuid4().hex}")
+    if target.exists() or target.is_symlink():
+        target.rename(backup)
+    try:
+        _run([python, "-m", "venv", target])
+        _install_environment(target, organism_root, spec, identity)
+        _preflight(target, organism_root, spec, state_root)
+        marker = {
+            "digest": fingerprint_digest(fingerprint),
+            "fingerprint": fingerprint,
+        }
+        (target / MARKER_NAME).write_text(
+            json.dumps(marker, indent=2, sort_keys=True) + "\n"
+        )
+    except BaseException:
+        if target.exists() or target.is_symlink():
+            _safe_remove_environment(target, cache_root)
+        if backup.exists() or backup.is_symlink():
+            backup.rename(target)
+        raise
+    if backup.exists() or backup.is_symlink():
+        _safe_remove_environment(backup, cache_root)
+
+
+@contextlib.contextmanager
+def environment_in_use(
+    organism_root: Path,
+    state_root: Path,
+    spec: WorkspaceSpec,
+    *,
+    python: str = sys.executable,
+    rebuild: bool = False,
+) -> Iterator[tuple[Path, bool]]:
+    """Yield ``(environment, built)``, holding the environment's shared lock
+    until the block ends, so no other run can replace it meanwhile. Reuse a
+    matching cached environment that passes preflight; otherwise (or with
+    ``rebuild``) take the exclusive lock, which waits for every run using the
+    environment to finish, and build it."""
+    identity = _python_identity(python)
+    cache_root = state_root / "smoke-envs"
+    target = environment_path(cache_root, spec, identity)
+    fingerprint = environment_fingerprint(organism_root, spec, identity)
+    built = False
+    with _environment_lock_file(target) as fd:
+        _flock(fd, fcntl.LOCK_SH, f"[{spec.key}] another smoke run to finish rebuilding {target}")
+        while rebuild or not _reusable(target, fingerprint, organism_root, spec, state_root):
+            seen = _read_marker(target)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            _flock(
+                fd, fcntl.LOCK_EX,
+                f"[{spec.key}] the smoke runs using {target} to finish before rebuilding it",
+            )
+            current = _read_marker(target)
+            if not rebuild and current != seen and cache_matches(target, fingerprint):
+                # Another run rebuilt it while this one waited; its marker is
+                # written only after its preflight passed.
+                pass
+            else:
+                _build_environment(
+                    target, cache_root, fingerprint, organism_root,
+                    state_root, spec, identity, python,
+                )
+                built = True
+            rebuild = False
+            # Downgrade to shared. flock does not promise the conversion is
+            # atomic, so check that no other build slipped in between.
+            fcntl.flock(fd, fcntl.LOCK_SH)
+            if cache_matches(target, fingerprint):
+                break
+            built = False
+        yield target, built
 
 
 def prepare_environment(
@@ -530,45 +657,35 @@ def prepare_environment(
     python: str = sys.executable,
     rebuild: bool = False,
 ) -> tuple[Path, bool]:
-    identity = _python_identity(python)
-    cache_root = state_root / "smoke-envs"
-    target = environment_path(cache_root, spec, identity)
-    with _environment_lock(target):
-        _prune_abandoned_stages(target, cache_root)
-        fingerprint = environment_fingerprint(organism_root, spec, identity)
-        if not rebuild and cache_matches(target, fingerprint):
-            try:
-                _preflight(target, organism_root, spec, state_root)
-                return target, False
-            except (SmokeEnvironmentError, subprocess.CalledProcessError, OSError):
-                print(f"[{spec.key}] cached environment failed preflight; rebuilding")
+    """Prepare the environment and release it (``--prepare-only``). A run that
+    goes on to use it holds it with ``environment_in_use`` instead."""
+    with environment_in_use(
+        organism_root, state_root, spec, python=python, rebuild=rebuild
+    ) as prepared:
+        return prepared
 
-        # A venv is not relocatable: console-script shebangs embed its creation
-        # path. Build at the final path under a lock, retaining the previous
-        # complete environment as a rollback backup until preflight succeeds.
-        backup = target.with_name(f".{target.name}.old-{uuid.uuid4().hex}")
-        if target.exists() or target.is_symlink():
-            target.rename(backup)
-        try:
-            _run([python, "-m", "venv", target])
-            _install_environment(target, organism_root, spec, identity)
-            _preflight(target, organism_root, spec, state_root)
-            marker = {
-                "digest": fingerprint_digest(fingerprint),
-                "fingerprint": fingerprint,
-            }
-            (target / MARKER_NAME).write_text(
-                json.dumps(marker, indent=2, sort_keys=True) + "\n"
+
+@contextlib.contextmanager
+def workspace_output_in_use(workspace: Path, *, wipe: bool) -> Iterator[None]:
+    """Hold the checkout's shared output/ lock until the block ends. With
+    ``wipe`` (a full run), first take it exclusively — waiting for every run
+    using this checkout to finish — and wipe output/. The lock is on the
+    checkout directory itself, so a task root's symlink to the shared
+    checkout and the checkout share one lock."""
+    fd = os.open(workspace, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        if wipe:
+            _flock(
+                fd, fcntl.LOCK_EX,
+                f"the smoke runs using {workspace / 'output'} to finish before wiping it",
             )
-        except BaseException:
-            if target.exists() or target.is_symlink():
-                _safe_remove_environment(target, cache_root)
-            if backup.exists() or backup.is_symlink():
-                backup.rename(target)
-            raise
-        if backup.exists() or backup.is_symlink():
-            _safe_remove_environment(backup, cache_root)
-        return target, True
+            _wipe_output(workspace)
+            fcntl.flock(fd, fcntl.LOCK_SH)
+        else:
+            _flock(fd, fcntl.LOCK_SH, f"a full smoke run to finish wiping {workspace / 'output'}")
+        yield
+    finally:
+        os.close(fd)
 
 
 def _wipe_output(workspace: Path) -> None:
@@ -673,15 +790,15 @@ def run_workspace(
     spec: WorkspaceSpec,
 ) -> int:
     workspace = _workspace.repo_path(organism_root, spec.directory)
-    _wipe_output(workspace)
-    env = runtime_environment(environment, organism_root, spec, state_root)
-    python = _environment_python(environment)
-    runner = workspace / ".github" / "scripts" / "run_smoke.py"
-    if runner.is_file():
-        return subprocess.run(
-            [str(python), str(runner)], cwd=workspace, env=env
-        ).returncode
-    return _run_legacy_workspace(python, workspace, organism_root, env)
+    with workspace_output_in_use(workspace, wipe=True):
+        env = runtime_environment(environment, organism_root, spec, state_root)
+        python = _environment_python(environment)
+        runner = workspace / ".github" / "scripts" / "run_smoke.py"
+        if runner.is_file():
+            return subprocess.run(
+                [str(python), str(runner)], cwd=workspace, env=env
+            ).returncode
+        return _run_legacy_workspace(python, workspace, organism_root, env)
 
 
 # ---------------------------------------------------------------------------
@@ -1024,7 +1141,8 @@ def run_script_list(
     neither a full run nor another targeted run can overwrite them. Fails when
     the scripts that ran are not the scripts in ``entries``. ``output/`` is not
     wiped: a targeted script may read an earlier entry's committed or
-    previously generated output."""
+    previously generated output; the checkout's output/ lock stops a full run
+    from wiping it until this run ends."""
     workspace = _workspace.repo_path(organism_root, spec.directory)
     env = runtime_environment(environment, organism_root, spec, state_root)
     python = _environment_python(environment)
@@ -1034,7 +1152,8 @@ def run_script_list(
         "--list", str(run_dir / SCRIPT_LIST_NAME),
         "--report-dir", str(run_dir / "report"),
     ]
-    code = subprocess.run(command, cwd=workspace, env=env).returncode
+    with workspace_output_in_use(workspace, wipe=False):
+        code = subprocess.run(command, cwd=workspace, env=env).returncode
     mismatch = selection_mismatch(run_dir, workspace, spec, entries)
     if mismatch:
         print(f"[{spec.key}] SELECTION MISMATCH: {mismatch}", flush=True)
@@ -1314,22 +1433,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             failures += 1
             continue
         try:
-            environment, built = prepare_environment(
+            # Held until this workspace's scripts end: no other run replaces
+            # the environment they import from (PyAutoHeart#409).
+            with environment_in_use(
                 root,
                 state_root,
                 spec,
                 python=args.python,
                 rebuild=args.rebuild,
-            )
-            print(f"[{key}] {'built' if built else 'reused'} {environment}")
-            if args.prepare_only:
-                continue
-            if key in selection:
-                code = run_script_list(
-                    environment, root, state_root, spec, selection[key], run_dirs[key]
-                )
-            else:
-                code = run_workspace(environment, root, state_root, spec)
+            ) as (environment, built):
+                print(f"[{key}] {'built' if built else 'reused'} {environment}")
+                if args.prepare_only:
+                    continue
+                if key in selection:
+                    code = run_script_list(
+                        environment, root, state_root, spec, selection[key], run_dirs[key]
+                    )
+                else:
+                    code = run_workspace(environment, root, state_root, spec)
             failures += code != 0
         except (SmokeEnvironmentError, subprocess.CalledProcessError, OSError) as exc:
             print(
