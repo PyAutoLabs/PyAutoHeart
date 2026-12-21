@@ -81,7 +81,8 @@ pyauto-heart smoke autogalaxy --rebuild       # discard/rebuild that cache
 
 ### 3. Run the workspace-owned suites
 
-The command wipes stale `output/*` immediately before execution, then invokes
+The command wipes stale `output/*` immediately before execution (after any
+targeted run of the same checkout has finished), then invokes
 each workspace's `.github/scripts/run_smoke.py` with the prepared interpreter
 and live local source on an isolated `PYTHONPATH`. The workspace runner owns
 script/notebook discovery, profile resolution, skips, timeouts and reporting,

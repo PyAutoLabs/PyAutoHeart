@@ -11,6 +11,7 @@ than spelling them.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
@@ -71,8 +72,10 @@ def test_affected_by_cli_selects_only_affected_workspaces(tmp_path, monkeypatch)
     prepared = []
     monkeypatch.setattr(
         smoke,
-        "prepare_environment",
-        lambda root, state, spec, **_: prepared.append(spec.key) or (tmp_path, False),
+        "environment_in_use",
+        lambda root, state, spec, **_: contextlib.nullcontext(
+            prepared.append(spec.key) or (tmp_path, False)
+        ),
     )
     code = smoke.main(
         ["--affected-by", "LibraryB", "--prepare-only",
@@ -108,13 +111,13 @@ RUN_SMOKE = textwrap.dedent(
 # the workspace table and a no-op environment build — then runs the real main.
 FAKE_CHILD = textwrap.dedent(
     """
-    import json, os, pathlib, sys
+    import contextlib, json, os, pathlib, sys
     from heart import smoke
     table = json.loads(os.environ["FAKE_SMOKE_TABLE"])
     smoke.WORKSPACES = {k: smoke.WorkspaceSpec(k, v["directory"], tuple(v["chain"]))
                         for k, v in table.items()}
     environment = pathlib.Path(os.environ["FAKE_SMOKE_ENV"])
-    smoke.prepare_environment = lambda *a, **k: (environment, False)
+    smoke.environment_in_use = lambda *a, **k: contextlib.nullcontext((environment, False))
     sys.exit(smoke.main(sys.argv[1:]))
     """
 )
@@ -161,7 +164,9 @@ def run_both(tmp_path, monkeypatch, failing=frozenset()):
     root, workspaces, environment = make_world(tmp_path, set(failing))
     monkeypatch.setattr(smoke, "WORKSPACES", workspaces)
     monkeypatch.setattr(
-        smoke, "prepare_environment", lambda *a, **k: (environment, False)
+        smoke,
+        "environment_in_use",
+        lambda *a, **k: contextlib.nullcontext((environment, False)),
     )
     common = ["--root", str(root), "--state-dir", str(tmp_path / "state")]
 
@@ -407,7 +412,9 @@ def targeted_run_world(tmp_path: Path, monkeypatch):
     (environment / "bin").mkdir(parents=True)
     (environment / "bin" / "python").symlink_to(sys.executable)
     monkeypatch.setattr(
-        smoke, "prepare_environment", lambda *a, **k: (environment, False)
+        smoke,
+        "environment_in_use",
+        lambda *a, **k: contextlib.nullcontext((environment, False)),
     )
     hands = root / "PyAutoHands" / "autohands"
     hands.mkdir(parents=True)
