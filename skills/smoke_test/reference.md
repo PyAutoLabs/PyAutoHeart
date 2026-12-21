@@ -39,6 +39,9 @@ does not trust the shell that launched it:
   preflight) takes it exclusive, so it waits for those runs to finish and
   they wait for it. A waiting run prints `waiting for …` once and blocks; it
   never fails for overlap.
+  The cache key is the workspace and the Python minor version, not the task
+  root, so roots whose fingerprints differ take turns: a rebuild from one
+  waits while runs from another keep using the environment.
 - Runtime `PYTHONPATH` is replaced with the selected local library roots plus
   `PyAutoHands/autohands`; it is not extended from the ambient shell. Current
   source edits therefore win over cached site-packages without allowing an
