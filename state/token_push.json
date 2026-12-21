@@ -1,5 +1,5 @@
 {
-  "checked_at": "2026-12-21T12:14:07+00:00",
+  "checked_at": "2026-12-21T23:11:38+00:00",
   "identity": "pyautolabs-bot",
   "repos": {
     "PyAutoArray": {
@@ -31,8 +31,13 @@
       "error": null,
       "ls_remote": true,
       "push": true
+    },
+    "PyAutoReduce": {
+      "error": null,
+      "ls_remote": true,
+      "push": true
     }
   },
-  "run_url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50798155498",
+  "run_url": "https://github.com/PyAutoLabs/PyAutoHeart/actions/runs/50922325941",
   "schema": "token_push/1"
 }
