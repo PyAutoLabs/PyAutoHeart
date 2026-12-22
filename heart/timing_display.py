@@ -286,9 +286,13 @@ def gates(ct):
         name = f"{row.get('repo', '?')} · {row.get('workflow', '?')}"
         window = f"Window {date_label(row.get('window_from'))} → {date_label(ct.get('ts'))}"
         coverage = f"{row.get('runs_counted', 0)} completed runs · {window}"
+        counts = row.get("coverage") if isinstance(row.get("coverage"), dict) else {}
+        left_out = ", ".join(f"{counts[k]} {k}" for k in ("skipped", "partial", "unknown") if counts.get(k))
+        coverage += f" · not timed (job coverage): {left_out}" if left_out else ""
         plain.append(f"{name}: median {duration(row.get('median_s'))} · max {duration(row.get('max_s'))} · {coverage}")
         comparison = (f"Baseline median {duration(row['baseline_s'])}" if seconds(row.get("baseline_s")) is not None else "Baseline building")
         comparison += " · measured slowdown" if row.get("state") == "warn" else ""
+        comparison += f" · {row['reason']}" if row.get("reason") else ""
         rendered.append(f'<article class="timing-card"><h4>{escape(name)}</h4>'
                         f'<div class="timing-metrics">{metric("Median", row.get("median_s"))}{metric("Max", row.get("max_s"))}</div>'
                         f'<p>{escape(coverage)}</p><p>{escape(comparison)}</p>'

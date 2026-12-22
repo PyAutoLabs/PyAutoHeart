@@ -1343,6 +1343,9 @@ def _ci_timing_section(ct: dict, gates: list[dict], events: list[dict],
     """The CI wall-clock row: how long the gates a change must pass now take."""
     timed = [g for g in gates if _as_int(g.get("runs_counted"))]
     warned = [g for g in gates if g.get("state") == "warn"]
+    # Successful runs with no like-for-like comparison behind them: evidence is
+    # missing, so the row cannot be OK.
+    unknown = [g for g in gates if g.get("state") == "unknown"]
     # Events (a hang, a kill-timer suspect) are the only hard rows here; a
     # slowed gate is advisory by construction — an alarm that cries wolf on
     # timing jitter gets ignored, and then so does the real one.
@@ -1350,7 +1353,7 @@ def _ci_timing_section(ct: dict, gates: list[dict], events: list[dict],
         st = FAIL
     elif warned or errors:
         st = WARN
-    elif not timed:
+    elif unknown or not timed:
         st = INFO
     else:
         st = OK
@@ -1362,6 +1365,8 @@ def _ci_timing_section(ct: dict, gates: list[dict], events: list[dict],
                     f"{_dur(slowest.get('median_s'))}")
     if warned:
         bits.append(f"{len(warned)} slowed")
+    if unknown:
+        bits.append(f"{len(unknown)} without comparable evidence")
     if events:
         bits.append(f"{len(events)} hang event" + ("" if len(events) == 1 else "s"))
     if errors:
@@ -1570,9 +1575,11 @@ def _performance_sections(snapshot: dict, sections: list[Section]) -> dict | Non
                 "actions_url": g.get("actions_url") or "",
                 "spark": _gate_spark(history, f"{g.get('repo')}/{g.get('workflow')}"),
                 # The stable id and the absolute budget record (heart/budgets),
-                # only when the producer wrote them: an older snapshot's block
-                # stays byte-identical.
-                **{k: g[k] for k in ("id", "budget") if k in g},
+                # and the job-coverage evidence behind the median, only when the
+                # producer wrote them: an older snapshot's block stays
+                # byte-identical.
+                **{k: g[k] for k in ("id", "budget", "coverage", "cohort", "reason")
+                   if k in g},
             }
             for g in gates
         ],

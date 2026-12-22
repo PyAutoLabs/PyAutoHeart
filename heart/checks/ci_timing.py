@@ -32,6 +32,18 @@ Deliberate choices, each one a recorded lesson:
   cancelled one stops arbitrarily; pooling them into the median makes a gate
   look faster the more it breaks. The conclusion *mix* is recorded beside the
   median so the coverage behind the number stays visible.
+* **Only runs that executed the same jobs are compared.** A green workflow is
+  not proof that its work ran: a gate with a diff classifier reports
+  ``success`` in seconds when it skips its matrix, and pooling those runs with
+  full ones moves the median whenever the mix moves. Every timed ``success``
+  run therefore needs its job list (``--run-jobs``), is classed ``full`` /
+  ``partial`` / ``skipped`` / ``unknown`` (``classify_coverage``), and only the
+  ``full`` ones are timed. Their job set travels as ``cohort`` into the
+  history, and a baseline is drawn only from days with the same ``cohort``.
+  Successful runs with nothing comparable behind them read ``unknown``
+  (insufficient evidence), never ``ok``. Job lists cost one API read per run,
+  so at most ``COVERAGE_RUNS_PER_WORKFLOW`` newest runs per gate are read; the
+  rest stay ``unknown`` and out of the sample.
 * **``cancelled`` is disambiguated, not counted.** The concurrency block
   cancels a superseded run by design — benign, on ``main`` pushes as much as on
   PRs. The signature is a newer run of the same workflow on the same branch
@@ -53,7 +65,7 @@ Deliberate choices, each one a recorded lesson:
   above it in absolute terms — the profiling conductor's doctrine. The ratio
   alone screams at jitter on fast gates; the absolute floor alone misses a big
   relative drift on a cheap one, and an alarm that cries wolf gets ignored.
-* **Drift is advisory.** Gates are ``ok`` or ``warn``, never ``fail``; only
+* **Drift is advisory.** Gates are ``ok``, ``warn`` or ``unknown``, never ``fail``; only
   events (hangs, kill-timer suspects) are hard rows. The four-tier readiness
   verdict is untouched by this check — it is a dashboard leg, not a gate.
 * **A failed fetch is not a quiet repo.** ``--fetch-error`` records the reason
@@ -73,8 +85,8 @@ Per-repo sidecar schema (``<name>.ci_timing.json``)::
       "ts": "...",
       "workflows": {
         "Smoke Tests": {
-          "median_s": 553.0,             # p50 over SUCCESS runs (all events)
-          "pr_median_s": 601.0,          # p50 over SUCCESS pull_request runs
+          "median_s": 553.0,             # p50 over FULL success runs (all events)
+          "pr_median_s": 601.0,          # p50 over FULL success pull_request runs
           "queue_median_s": 12.0,        # p50 queue delay over the same runs
           "max_s": 912.0, "runs_counted": 14,
           "window_from": "2026-08-17T...",
@@ -82,6 +94,8 @@ Per-repo sidecar schema (``<name>.ci_timing.json``)::
                           "timed_out": 0},
           "superseded": 2,               # of those `cancelled`, benign ones
           "abandoned": 1,                # cancelled because their PR closed
+          "coverage": {"full": 14, "partial": 0, "skipped": 3, "unknown": 0},
+          "cohort": "2:9f0c2d41ab37",    # the job set the FULL runs executed
           "actions_url": "https://github.com/OwnerX/RepoA/actions"
         }
       },
@@ -103,7 +117,9 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -126,6 +142,14 @@ TRACKED_CONCLUSIONS = ("success", "failure", "cancelled", "timed_out")
 # stamp granularity and API write ordering; it is far shorter than any push
 # cadence, so a real kill followed by an unrelated later push stays a suspect.
 SUPERSEDE_SLACK_S = 60
+
+# How many of a workflow's newest successful runs have their job list read. One
+# REST call per run (more only past 100 jobs), across every tracked gate, on
+# every feed refresh: about 300 calls at 12, and refreshes come in bursts of
+# up to ten an hour against the 5000 calls an hour an App installation starts with.
+COVERAGE_RUNS_PER_WORKFLOW = 12
+
+COVERAGE_CLASSES = ("full", "partial", "skipped", "unknown")
 
 # Fallback when config/repos.yaml is unreadable; kept in sync with the YAML.
 DEFAULT_CI_TIMING_THRESHOLDS = {
@@ -185,6 +209,20 @@ def tracked_workflows(
     return [n for n in names if not (n in seen or seen.add(n))]
 
 
+def support_jobs(
+    workflow: str, config_path: Path | str = CONFIG_PATH
+) -> frozenset[str]:
+    """Job names of ``workflow`` that are not the work it is timed for.
+
+    ``performance.support_jobs`` lists, per workflow display name, the diff
+    classifiers and housekeeping jobs. Everything not listed counts as work,
+    so a job nobody declared can only make coverage stricter.
+    """
+    block = (_load_config(config_path).get("performance") or {}).get("support_jobs")
+    names = block.get(workflow) if isinstance(block, dict) else None
+    return frozenset(str(n) for n in names) if isinstance(names, list) else frozenset()
+
+
 # --- pure timing helpers -----------------------------------------------------
 def _parse_iso(value: Any) -> datetime.datetime | None:
     if not value:
@@ -216,6 +254,7 @@ def normalize_runs(payload: Any) -> list[dict[str, Any]]:
             continue
         runs.append(
             {
+                "id": str(run.get("id") or run.get("databaseId") or ""),
                 "workflow": str(run.get("name") or run.get("workflowName") or ""),
                 "conclusion": str(run.get("conclusion") or ""),
                 "status": str(run.get("status") or ""),
@@ -346,6 +385,121 @@ def classify_cancelled(
     return "suspect"
 
 
+def _success_runs(
+    workflow: str, runs: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """A workflow's timeable ``success`` runs, newest first."""
+    mine = [r for r in runs
+            if r.get("workflow") == workflow and r.get("conclusion") == "success"
+            and duration_s(r) is not None]
+    return sorted(mine, key=lambda r: str(r.get("run_started_at") or ""), reverse=True)
+
+
+def coverage_run_ids(
+    name: str, group: str, runs: Any, config_path: Path | str = CONFIG_PATH
+) -> list[str]:
+    """The run ids whose job lists are worth reading, bounded per workflow."""
+    normalized = normalize_runs(runs)
+    out: list[str] = []
+    for workflow in tracked_workflows(name, group, config_path):
+        newest = _success_runs(workflow, normalized)[:COVERAGE_RUNS_PER_WORKFLOW]
+        out.extend(r["id"] for r in newest if r["id"].isdigit())
+    return out
+
+
+def parse_run_jobs(text: str) -> dict[str, list[tuple[str, str]]]:
+    """``{run id: [(job name, conclusion)]}`` from the ``--run-jobs`` lines.
+
+    One JSON object per API page: ``{"run_id", "total", "jobs": [{"name",
+    "conclusion"}]}``. A run is included only when its list is complete: every
+    page present, every job concluded. Anything less is left out, which reads
+    as ``unknown`` coverage downstream.
+    """
+    pages: dict[str, dict[str, Any]] = {}
+    for line in text.splitlines():
+        try:
+            page = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(page, dict) or not isinstance(page.get("jobs"), list):
+            continue
+        run = pages.setdefault(str(page.get("run_id") or ""), {"total": None, "jobs": []})
+        run["total"] = page.get("total")
+        run["jobs"] += [
+            (str(j.get("name") or ""), str(j.get("conclusion") or ""))
+            for j in page["jobs"] if isinstance(j, dict)
+        ]
+    return {
+        run_id: run["jobs"] for run_id, run in pages.items()
+        if run_id and run["jobs"] and run["total"] == len(run["jobs"])
+        and all(name and conclusion for name, conclusion in run["jobs"])
+    }
+
+
+def read_run_jobs(path: str | Path | None) -> dict[str, list[tuple[str, str]]]:
+    """The job lists at ``path``, or ``{}`` (all unknown) on any problem (I/O)."""
+    if not path:
+        return {}
+    try:
+        return parse_run_jobs(Path(path).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _job_base(name: str) -> str:
+    """A job name without its matrix suffix: ``smoke / smoke (3.12)`` -> ``smoke / smoke``."""
+    return re.sub(r" \(.*\)$", "", name)
+
+
+def classify_coverage(
+    runs: list[dict[str, Any]],
+    run_jobs: dict[str, list[tuple[str, str]]],
+    support: frozenset[str] = frozenset(),
+) -> tuple[list[str], str]:
+    """``(class of each run, cohort)`` for one workflow's success runs, newest first.
+
+    * ``unknown`` — no complete job list for the run;
+    * ``skipped`` — no work job executed (the classifier-only run);
+    * ``partial`` — some work executed, but a job that ran in another run of
+      this window did not run here, or the run's job set is not the cohort's;
+    * ``full`` — everything else.
+
+    A job that never runs in the window (switched off for this repo) is not
+    missing work, so it does not make every run partial. The cohort is the job
+    set of the NEWEST complete run: when a matrix changes, the gate is timed as
+    it is now, and the history gate (same cohort only) says there is nothing
+    to compare it with yet.
+    """
+    executed: list[list[str] | None] = []
+    idle: list[list[str]] = []
+    for run in runs:
+        jobs = run_jobs.get(str(run.get("id") or ""))
+        work = [(n, c) for n, c in jobs or []
+                if _job_base(n).split(" / ")[-1] not in support]
+        executed.append(None if jobs is None else sorted(n for n, c in work if c == "success"))
+        idle.append([n for n, c in work if c != "success"])
+    ran = {name for names in executed for name in names or []}
+    # A skipped matrix is never expanded: it is listed once, by its base name.
+    ran |= {_job_base(name) for name in ran}
+
+    classes: list[str] = []
+    cohort: list[str] | None = None
+    for names, not_run in zip(executed, idle):
+        if names is None:
+            classes.append("unknown")
+        elif not names:
+            classes.append("skipped")
+        elif any((_job_base(n) if "${{" in n else n) in ran for n in not_run):
+            classes.append("partial")
+        else:
+            cohort = cohort or names
+            classes.append("full" if names == cohort else "partial")
+    if not cohort:
+        return classes, ""
+    digest = hashlib.sha256("\n".join(cohort).encode()).hexdigest()[:12]
+    return classes, f"{len(cohort)}:{digest}"
+
+
 def event_prompt(repo: str, event: dict[str, Any]) -> str:
     """The self-contained Use the bug skill. prompt a hang/kill row copies."""
     return (
@@ -372,6 +526,8 @@ def _median(values: list[float]) -> float | None:
 def time_workflow(
     repo: str, workflow: str, runs: list[dict[str, Any]], actions_url: str,
     closed_prs: list[dict[str, str]] | None = None,
+    run_jobs: dict[str, list[tuple[str, str]]] | None = None,
+    support: frozenset[str] = frozenset(),
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Time one workflow's runs → (entry, events).
 
@@ -380,6 +536,10 @@ def time_workflow(
     timed honestly. ``closed_prs`` (the repo's recently closed PRs) lets a
     PR run cancelled by its PR's closure count as ``abandoned`` rather than
     become an event; ``None``/``[]`` keeps the superseded-only behaviour.
+
+    Durations come only from ``full``-coverage success runs, judged from
+    ``run_jobs`` (see ``classify_coverage``). Without job evidence nothing is
+    timed: every success run counts as ``unknown`` coverage.
     """
     mine = [
         r for r in runs
@@ -389,6 +549,9 @@ def time_workflow(
     # we look, so supersession is judged against EVERY run of the workflow,
     # not only the completed ones being timed.
     siblings = [r for r in runs if r.get("workflow") == workflow]
+    success = _success_runs(workflow, runs)
+    classes, cohort = classify_coverage(success, run_jobs or {}, support)
+    full = {id(r) for r, cls in zip(success, classes) if cls == "full"}
     durations: list[float] = []
     pr_durations: list[float] = []
     queues: list[float] = []
@@ -409,7 +572,7 @@ def time_workflow(
         if started and (not window_from or started < window_from):
             window_from = started
 
-        if concl == "success":
+        if id(run) in full:
             durations.append(dur)
             q = queue_s(run)
             if q is not None:
@@ -450,6 +613,8 @@ def time_workflow(
         "conclusions": conclusions,
         "superseded": superseded,
         "abandoned": abandoned,
+        "coverage": {k: classes.count(k) for k in COVERAGE_CLASSES},
+        "cohort": cohort,
         "actions_url": actions_url,
     }
     return entry, events
@@ -464,6 +629,7 @@ def build_sidecar(
     config_path: Path | str = CONFIG_PATH,
     error: str = "",
     closed_prs: Any = None,
+    run_jobs: dict[str, list[tuple[str, str]]] | None = None,
 ) -> dict[str, Any]:
     """Construct one repo's ci_timing sidecar.
 
@@ -471,6 +637,8 @@ def build_sidecar(
     NO workflows and NO events: a dead query must never render as a quiet repo.
     ``closed_prs`` is the repo's recently closed PRs (see
     ``normalize_closed_prs``); missing or unusable means no abandoned rule.
+    ``run_jobs`` is ``parse_run_jobs``' map; a run missing from it has unknown
+    coverage and is not timed.
     """
     actions_url = f"https://github.com/{owner}/{name}/actions" if owner else ""
     if error:
@@ -484,7 +652,9 @@ def build_sidecar(
     workflows: dict[str, Any] = {}
     events: list[dict[str, Any]] = []
     for workflow in tracked_workflows(name, group, config_path):
-        entry, evts = time_workflow(name, workflow, normalized, actions_url, closed)
+        entry, evts = time_workflow(
+            name, workflow, normalized, actions_url, closed, run_jobs,
+            support_jobs(workflow, config_path))
         # A workflow with no completed runs in the window is not evidence of
         # anything; recording it as a zero-run gate keeps the board honest
         # about coverage rather than dropping it silently.
@@ -502,11 +672,15 @@ def gate_key(repo: str, workflow: str) -> str:
     return f"{repo}/{workflow}"
 
 
-def history_baseline(history: list[dict[str, Any]], key: str, today: str) -> float | None:
+def history_baseline(
+    history: list[dict[str, Any]], key: str, today: str, cohort: str | None = None
+) -> float | None:
     """Median of a gate's historical p50s, over PREVIOUS days only.
 
     Today's own entry is excluded so a re-render cannot compare a gate against
-    itself and conclude everything is fine.
+    itself and conclude everything is fine. With ``cohort`` given, only days
+    measured on that same job set count: a day with no recorded ``cohort``
+    (every line from before coverage was read) is not evidence either way.
     """
     values: list[float] = []
     for entry in history or []:
@@ -516,6 +690,9 @@ def history_baseline(history: list[dict[str, Any]], key: str, today: str) -> flo
         if not isinstance(gates, dict):
             continue
         row = gates.get(key)
+        if cohort is not None and (
+                not cohort or not isinstance(row, dict) or row.get("cohort") != cohort):
+            continue
         if isinstance(row, dict) and isinstance(row.get("p50_s"), (int, float)):
             values.append(float(row["p50_s"]))
     return round(statistics.median(values), 1) if values else None
@@ -541,6 +718,25 @@ def classify_drift(
     return "ok", ratio, delta
 
 
+def insufficient_reason(
+    median_s: float | None, baseline_s: float | None, coverage: Any
+) -> str:
+    """Why a gate with successful runs cannot be judged, or ``""`` when it can.
+
+    A gate with no successful run at all is not covered here: it has no
+    coverage to be unsure about, and keeps its zero-run row.
+    """
+    if median_s is None:
+        counts = {k: v for k, v in (coverage or {}).items() if v}
+        if not counts:
+            return ""
+        seen = ", ".join(f"{v} {k}" for k, v in counts.items())
+        return f"insufficient evidence: no successful run with full job coverage ({seen})"
+    if baseline_s is None:
+        return "insufficient evidence: no recorded day with the same job coverage yet"
+    return ""
+
+
 def roll_history(
     prev_history: Any, gates: list[dict[str, Any]], today: str, cap: int
 ) -> list[dict[str, Any]]:
@@ -556,6 +752,7 @@ def roll_history(
     today_gates = {
         gate_key(g["repo"], g["workflow"]): {
             "p50_s": g["median_s"], "runs": g["runs_counted"],
+            **({"cohort": g["cohort"]} if g.get("cohort") else {}),
         }
         for g in gates
         if g.get("median_s") is not None
@@ -637,9 +834,13 @@ def aggregate(
             if not isinstance(entry, dict):
                 continue
             key = gate_key(repo, workflow)
-            baseline = history_baseline(history_in, key, today)
+            cohort = str(entry.get("cohort") or "")
+            baseline = history_baseline(history_in, key, today, cohort)
             median = entry.get("median_s")
             state, ratio, delta = classify_drift(median, baseline, thr)
+            reason = insufficient_reason(median, baseline, entry.get("coverage"))
+            if reason:
+                state = "unknown"
             actions_url = str(entry.get("actions_url") or "")
             rid = _budgets.row_id("gate", repo, workflow)
             gates.append({
@@ -655,11 +856,14 @@ def aggregate(
                 "conclusions": entry.get("conclusions") or {},
                 "superseded": entry.get("superseded", 0),
                 "abandoned": entry.get("abandoned", 0),
+                "coverage": entry.get("coverage") or {},
+                "cohort": cohort,
                 "actions_url": actions_url,
                 "baseline_s": baseline,
                 "ratio": ratio,
                 "delta_s": delta,
                 "state": state,
+                **({"reason": reason} if reason else {}),
                 "prompt": (gate_prompt(repo, workflow, baseline, median, actions_url)
                            if state == "warn" else None),
                 "budget": _budgets.assess(rid, "gate", median,
@@ -742,13 +946,16 @@ def summary_line(rollup: dict[str, Any]) -> str:
     gates = rollup.get("gates") or []
     timed = sum(1 for g in gates if g.get("runs_counted"))
     slowed = sum(1 for g in gates if g.get("state") == "warn")
+    unknown = sum(1 for g in gates if g.get("state") == "unknown")
     events = len(rollup.get("events") or [])
     errors = len(rollup.get("errors") or [])
     body = f"{timed} gates timed, {slowed} slowed, {events} hang events"
+    if unknown:
+        body += f", {unknown} without comparable evidence"
     if errors:
         body += f", {errors} unavailable"
-    glyph = glyph_warn() if (slowed or events or errors) else glyph_ok()
-    tint = c_warn if (slowed or events or errors) else c_ok
+    glyph = glyph_warn() if (slowed or events or errors or unknown) else glyph_ok()
+    tint = c_warn if (slowed or events or errors or unknown) else c_ok
     return (f"{glyph} {c_info('ci_timing:')} {tint(body)} "
             f"{c_meta(f'({len(gates)} tracked)')}")
 
@@ -769,7 +976,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--group", default="")
     ap.add_argument("--owner", default="")
     ap.add_argument("--ts", default="")
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", default="")
+    ap.add_argument("--list-coverage-runs", action="store_true",
+                    help="print the run ids (bounded per workflow) whose job "
+                         "lists --run-jobs needs, one per line, and exit")
+    ap.add_argument("--run-jobs", default="",
+                    help="JSON lines of the listed runs' jobs (run_id, total, "
+                         "jobs); a missing run or file reads as unknown "
+                         "coverage, never as a full run")
     ap.add_argument("--prev-board", default="",
                     help="previously published board.json (aggregate mode); "
                          "missing/unreadable => no history, never an error")
@@ -788,6 +1002,9 @@ def main(argv: list[str] | None = None) -> int:
                          "closed_at); missing/unreadable => no abandoned rule, "
                          "never an error")
     ns = ap.parse_args(argv)
+
+    if not ns.out and not ns.list_coverage_runs:
+        ap.error("--out is required")
 
     ts = ns.ts or datetime.datetime.now(datetime.timezone.utc).isoformat()
 
@@ -833,8 +1050,14 @@ def main(argv: list[str] | None = None) -> int:
         runs = []
         error = error or "runs payload was not valid JSON"
 
+    if ns.list_coverage_runs:
+        for run_id in coverage_run_ids(ns.name, ns.group, runs):
+            print(run_id)
+        return 0
+
     sidecar = build_sidecar(ns.name, ns.group, ns.owner, runs, ts, error=error,
-                            closed_prs=read_closed_prs(ns.closed_prs))
+                            closed_prs=read_closed_prs(ns.closed_prs),
+                            run_jobs=read_run_jobs(ns.run_jobs))
     _write(Path(ns.out), sidecar)
     print(repo_summary_line(sidecar))
     return 0
