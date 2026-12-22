@@ -10,8 +10,10 @@ import pytest
 from heart import readiness
 from tests.test_readiness import LIBS, make_snapshot
 
-WS = "autolens_workspace_test"
-LIB = "PyAutoLens"
+# A polled workspace: a quarantine entry for any other is refused.
+WS = next(name for name, group in readiness.load_repo_groups().items()
+          if group == "workspaces_test")
+LIB, LIB2 = LIBS[4], LIBS[1]
 REQUIRED = {"workspaces_test": ["Smoke Tests", "Navigator Check"]}
 OLD = "2026-01-01T00:00:00+00:00"   # 151 days before the snapshot
 OLDER = "2025-06-01T00:00:00+00:00"
@@ -39,7 +41,7 @@ def _ws(conclusion, run):
 
 def _skew(status, floor, newest, leg="version_skew"):
     return make_snapshot(**{leg: {"ts": OLD, "workspaces": [
-        {"workspace": WS, "library": LIB, "package": "autolens", "status": status,
+        {"workspace": WS, "library": LIB, "package": "demopkg", "status": status,
          "floor": floor, "newest_release": newest}]}})
 
 
@@ -140,15 +142,15 @@ SAME_FAILURE = {
                                        _skew("UNSATISFIABLE", "9.2", "8.7")),
     f"skew_bad:{WS}:{LIB}": (_skew("BAD", "x", "8.1"), _skew("BAD", "y", "8.7")),
     f"skew_unknown:{WS}:{LIB}": (_skew("UNKNOWN", "9.1", None), _skew("UNKNOWN", "9.2", None)),
-    f"skew_pypi_unsatisfiable:{WS}:autolens": (
+    f"skew_pypi_unsatisfiable:{WS}:demopkg": (
         _skew("UNSATISFIABLE", "9.1", "", "version_skew_pypi"),
         _skew("UNSATISFIABLE", "9.2", "", "version_skew_pypi")),
-    f"skew_pypi_bad:{WS}:autolens": (_skew("BAD", "x", "", "version_skew_pypi"),
+    f"skew_pypi_bad:{WS}:demopkg": (_skew("BAD", "x", "", "version_skew_pypi"),
                                      _skew("BAD", "y", "", "version_skew_pypi")),
-    f"skew_pypi_floor_yanked:{WS}:autolens": (
+    f"skew_pypi_floor_yanked:{WS}:demopkg": (
         _skew("FLOOR_YANKED", "9.1", "", "version_skew_pypi"),
         _skew("FLOOR_YANKED", "9.2", "", "version_skew_pypi")),
-    f"skew_pypi_unknown:{WS}:autolens": (_skew("UNKNOWN", "9.1", "", "version_skew_pypi"),
+    f"skew_pypi_unknown:{WS}:demopkg": (_skew("UNKNOWN", "9.1", "", "version_skew_pypi"),
                                          _skew("UNKNOWN", "9.2", "", "version_skew_pypi")),
     "manifest_drift:hub blurb": tuple(
         make_snapshot(manifest_drift={"available": True, "checks": {
@@ -176,18 +178,18 @@ SAME_FAILURE = {
     "validation_failed:integrate": (_failed(10), _failed(11, "scripts/b.py", "2026.6.2.1")),
     "validation_unknown:no_commit_shas": (_validation(commit_shas={}), _validation(commit_shas=None)),
     "validation_unknown:heads_unknown": (_unknown_head(*LIBS), _unknown_head(*LIBS)),
-    "validation_unknown:partial": (_unknown_head(LIB), _unknown_head(LIB, "PyAutoFit")),
+    "validation_unknown:partial": (_unknown_head(LIB), _unknown_head(LIB, LIB2)),
     "validation_unknown:outcome": (_validation(release_ready=None),
                                    _validation(release_ready=None, ts=OLD)),
-    "validation_stale_sha:unproven": (_moved(LIB), _moved(LIB, "PyAutoFit")),
+    "validation_stale_sha:unproven": (_moved(LIB), _moved(LIB, LIB2)),
     "validation_stale_sha:not_ancestor": (_moved(LIB, ancestor=False),
-                                          _moved(LIB, "PyAutoFit", ancestor=False)),
+                                          _moved(LIB, LIB2, ancestor=False)),
     "validation_profile:smoke": (_validation(profile="smoke"),
                                  _validation(profile="Smoke", testpypi_version="9")),
     "validation_stale": (_validation(ts=OLD), _validation(ts=OLDER)),
-    "token_push_refused:pyautolabs-bot": (_refused(LIB), _refused(LIB, "PyAutoFit")),
+    "token_push_refused:pyautolabs-bot": (_refused(LIB), _refused(LIB, LIB2)),
     "token_push_unknown:pyautolabs-bot": (_push(repos={LIB: {"push": True}}),
-                                          _push(repos={"PyAutoFit": {"push": True}})),
+                                          _push(repos={LIB2: {"push": True}})),
     "token_push_stale:pyautolabs-bot": (_push(checked_at=OLD), _push(checked_at=OLDER)),
     "token_push_unknown": (make_snapshot(token_push={}), make_snapshot(token_push={"repos": {}})),
     f"quarantine_active:active:{WS}/scripts/demo/s1.py:DemoLib#12:2026-05-29": (
@@ -258,7 +260,7 @@ def test_everything_wrong_at_once_stays_aligned_and_unique():
         test_run={"ready": False, "failed": 2, "parked_stale_count": 3},
         version_skew={"workspaces": [
             {"workspace": WS, "library": lib, "status": "UNSATISFIABLE", "floor": "9"}
-            for lib in ("PyAutoFit", LIB)]},
+            for lib in (LIB2, LIB)]},
         profiling_drift={"findings": [{"path": p} for p in "abcdefg"]},
         script_timing={"red_count": 2}, verify_install=None, token_push={},
         validation_report=_failed(10)["validation_report"])
@@ -379,7 +381,7 @@ def test_the_failing_run_is_named_only_when_the_report_names_it(report, failed, 
 
 def test_failure_signature_ignores_order_runner_and_run():
     runner = "/home/runner/work/PyAutoHeart/PyAutoHeart/workspace/scripts/"
-    local = "/home/me/checkouts/autolens_workspace/scripts/"
+    local = "/home/me/checkouts/demo_workspace/scripts/"
     a = [{"project": "p", "script": runner + "imaging/x.py", "log_url": "u/1"},
          {"project": None, "script": "verify_install", "reason": "verify_install FAILED"}]
     b = [dict(a[1]), {"project": "p", "script": local + "imaging/x.py", "log_url": "u/2"}]
@@ -449,7 +451,7 @@ _WFS = {"Smoke Tests": {"conclusion": "success"}, "Navigator Check": {"conclusio
     (make_snapshot(version_skew=None), "skew_unsatisfiable"),
     (_skew("UNKNOWN", "9.1", None), f"skew_bad:{WS}:{LIB}"),
     (make_snapshot(), "skew_pypi_unsatisfiable"),
-    (_skew("UNKNOWN", "9.1", "", "version_skew_pypi"), f"skew_pypi_bad:{WS}:autolens"),
+    (_skew("UNKNOWN", "9.1", "", "version_skew_pypi"), f"skew_pypi_bad:{WS}:demopkg"),
 ])
 def test_what_cannot_be_judged_is_named_and_files_no_red(snap, entry):
     v = compute(snap)
@@ -486,7 +488,10 @@ def test_an_unreadable_quarantine_file_judges_no_entry(monkeypatch):
 
 def test_every_polled_gated_workspace_is_expected_by_default():
     v = readiness.compute(make_snapshot(), libraries=LIBS)
-    assert f"ws_ci:{WS}" in v["unobserved"] and "ws_ci:autolens_workspace" in v["unobserved"]
+    required = readiness.load_required_workflows()
+    gated = [name for name, group in readiness.load_repo_groups().items()
+             if group in readiness.GATED_WORKSPACE_GROUPS and required.get(group)]
+    assert len(gated) > 1 and {f"ws_ci:{name}" for name in gated} <= set(v["unobserved"])
     assert "ws_ci:PyAutoMind" not in v["unobserved"]    # not a gate
 
 

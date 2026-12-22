@@ -8,6 +8,7 @@ import pytest
 
 from heart import dashboard, readiness, state
 from heart import verdict_history as vh
+from tests.test_reason_identity import LIB
 
 RED_ID = "validation_failed:integrate"
 
@@ -180,7 +181,7 @@ def test_a_damaged_line_beside_or_inside_the_run_makes_the_start_inexact(log, ho
 
 
 # --- a RED nobody could judge is not a recovery ------------------------------
-CI = "lib_ci:PyAutoLens"
+CI = f"lib_ci:{LIB}"
 
 
 def _ci_reading(day, ci):
