@@ -104,7 +104,7 @@ back to grey after 48 h (`DEVBOX_FRESH_SECONDS`).
 **Deep** (slow, on-demand / cloud cron, never in the tick):
 
 - **verify_install** (`checks/verify_install.sh`) — pip, conda, and Colab
-  install-path checks A–F. RED if the last run has `ready==false`; STALE if it
+  install-path checks A–G. RED if the last run has `ready==false`; STALE if it
   is find-links-only, older than 14 days, or never run.
 - **url_check / url_sweep / url_check_live** — offline regex guard, ecosystem
   sweep, and live HTTP reachability audit. **Monitoring only — never gates

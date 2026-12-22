@@ -67,7 +67,7 @@ def test_bash_syntax():
 def test_help_lists_all_checks_including_the_colab_gate():
     result = run("--help")
     assert result.returncode == 0
-    for letter in "ABCDEF":
+    for letter in "ABCDEFG":
         assert f"\n  {letter}   " in result.stdout, f"check {letter} missing from help"
     assert "Colab gate" in result.stdout
     assert "googlecolab/backend-info" in result.stdout
@@ -81,9 +81,53 @@ def test_unknown_argument_rejected():
 
 def test_check_f_wired_into_selection_and_runner():
     text = SCRIPT.read_text()
-    assert "SELECTED=(A B C D E F)" in text
+    assert "SELECTED=(A B C D E F G)" in text
     assert "F) check_f ;;" in text
-    assert "A|B|C|D|E|F|all)" in text
+    assert "A|B|C|D|E|F|G|all)" in text
+
+
+def _run_check_g(tmp_path, *, install="0", imports="0", bad_extras=""):
+    """Run check G against a stub interpreter: no venv, no network."""
+    text = SCRIPT.read_text()
+    body = text[text.index("check_g() {"):text.index("# ----- runner -----")]
+    stub = tmp_path / "stub"
+    stub.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$*" in\n'
+        '  *--upgrade*) exit 0 ;;\n'
+        '  *--dry-run*) for e in $BAD_EXTRAS; do case "$*" in *"[$e]"*) exit 1 ;; esac; done; exit 0 ;;\n'
+        '  "-m pip install"*) exit "$INSTALL_RC" ;;\n'
+        '  -c*) echo "hst starred" ;;\n'
+        '  -) cat > /dev/null; exit "$IMPORT_RC" ;;\n'
+        "esac\n"
+    )
+    stub.chmod(0o755)
+    driver = f"""
+set -uo pipefail
+RESULTS=(); ARTEFACTS=(); PIP_INDEX_ARGS=(); TARGET_VERSION=1.2.3; TS=test_$$
+step() {{ :; }}; tail_log() {{ :; }}
+make_venv() {{ mkdir -p "{tmp_path}/venv/bin"; cp "{stub}" "{tmp_path}/venv/bin/python"; }}
+{body.replace('/tmp/autolens_verify_G_$TS', str(tmp_path / 'venv')).replace('/tmp/G_', str(tmp_path) + '/G_')}
+check_g > /dev/null 2>&1
+printf '%s\\n' "${{RESULTS[@]}}"
+"""
+    env = {"PATH": "/usr/bin:/bin", "INSTALL_RC": install, "IMPORT_RC": imports, "BAD_EXTRAS": bad_extras}
+    result = subprocess.run(["bash", "-c", driver], capture_output=True, text=True, env=env)
+    return [row.split("|")[1] for row in result.stdout.split()  if "|" in row]
+
+
+def test_check_g_wired_into_the_runner():
+    assert "G) check_g ;;" in SCRIPT.read_text()
+
+
+def test_check_g_base_install_gates(tmp_path):
+    assert _run_check_g(tmp_path) == ["PASS"]
+    assert _run_check_g(tmp_path, install="1") == ["FAIL"]
+    assert _run_check_g(tmp_path, imports="1") == ["FAIL"]
+
+
+def test_check_g_unresolved_extra_warns_and_never_fails(tmp_path):
+    assert _run_check_g(tmp_path, bad_extras="starred") == ["WARN", "PASS"]
 
 
 def test_no_stale_workspace_owner():
@@ -227,7 +271,7 @@ def test_release_workflow_exposes_every_required_interpreter():
     steps = jobs["verify_install_release"]["steps"]
     run_index = next(
         index for index, step in enumerate(steps)
-        if step.get("name") == "Run verify_install A-F against the TestPyPI wheels"
+        if step.get("name") == "Run verify_install A-G against the TestPyPI wheels"
     )
     setup_versions = [
         str(step.get("with", {}).get("python-version"))
@@ -306,7 +350,7 @@ def test_check_b_asserts_the_unpinned_install_is_refused():
 
 def check_f_body():
     text = SCRIPT.read_text()
-    return text[text.index("check_f() {") : text.index("# ----- runner -----")]
+    return text[text.index("check_f() {") : text.index("# ----- check G")]
 
 
 def test_check_f_uses_python_312_because_colab_does():

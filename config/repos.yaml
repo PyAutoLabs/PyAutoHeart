@@ -32,7 +32,8 @@ repos:
       owner: PyAutoLabs
       # The seventh library on the lockstep train since 2026-12-21
       # (PyAutoHands#358). Standalone: it imports no other library here, so it
-      # has no `dependencies:` entry, and no smoke workspace yet.
+      # has no `dependencies:` entry. Its workspace is in
+      # `workspaces_standalone`.
 
   build_workflow:
     - name: PyAutoHands
@@ -48,6 +49,15 @@ repos:
     - name: autolens_workspace
       owner: PyAutoLabs
     - name: autocti_workspace
+      owner: PyAutoLabs
+
+  # Workspaces that are polled but do not gate a release (no
+  # `required_workflows` row). A development ship touching one is still judged
+  # by its own `main` CI. The reduction workspace has no notebooks, so it has no
+  # Navigator Check, and it is not released with the lockstep train
+  # (PyAutoHands#358).
+  workspaces_standalone:
+    - name: autoreduce_workspace
       owner: PyAutoLabs
 
   workspaces_test:
@@ -175,6 +185,7 @@ dev_ship:
     PyAutoInsight: [lint]
     autofit_workspace_developer: []
     autolens_workspace_developer: []
+    autoreduce_workspace: [Smoke Tests]
   release_scope_workflows:
     - Release Integrate
     - Workspace Smoke
@@ -278,7 +289,7 @@ excluded:
   - autofit_assistant
   - autogalaxy_assistant
   - euclid_assistant
-  - autoreduce_workspace
+  - autoreduce_assistant
   - pyautolabs.github.io
   - autolens_inference    # inference benchmark project (search/inference runs; results tracked)
   - autolens_visualization  # lens figure gallery project (PNGs + manifest tracked; re-rendered on release)
@@ -304,8 +315,8 @@ excluded:
 # CI, never deferred). Categories ruled: profiling, inference, assistants,
 # visualization, Scientist, Broca, Cortex — resolved to names from the body
 # map (PyAutoMind/repos.yaml). Deliberately NOT here: pyautolabs.github.io
-# (no CI), PyAutoDNA, PyAutoGut, ECLIPSE_lens_catalogue,
-# autoreduce_workspace — those still read STALE ("not polled by Heart").
+# (no CI), PyAutoDNA, PyAutoGut, ECLIPSE_lens_catalogue
+# — those still read STALE ("not polled by Heart").
 not_heart_gated:
   - autolens_profiling
   - autofit_profiling
@@ -316,6 +327,7 @@ not_heart_gated:
   - autogalaxy_assistant
   - autolens_assistant
   - euclid_assistant
+  - autoreduce_assistant
   - autolens_visualization
   - autogalaxy_visualization
   - autofit_visualization

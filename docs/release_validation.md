@@ -23,7 +23,7 @@ now have separate entry workflows (one run history per meaning):
   wheels at the rehearsed version and puts **no** library source on
   `PYTHONPATH`, still executing from inside the workspace checkout.
 - `verify_install_release` runs `heart/checks/verify_install.sh --testpypi
-  --version <version>` A–F against the same wheels.
+  --version <version>` A–G against the same wheels.
 - `emit_release_report` reshapes Build's `aggregate_results.py` report.json
   (via the new `heart/validate.py::to_stage_report` / `pyauto-heart validate
   --emit-stage-report`) into the `{"stage": "integrate", ...}` contract
@@ -115,7 +115,7 @@ carries `profile` and `commit_shas`, so the gate can enforce them):
    `pip install` the wheels **but still execute scripts from within the workspace
    checkout** (for `config/` + `dataset/`), with no source on `PYTHONPATH`.
 
-The integration run also performs `verify_install` A–F against the same wheels.
+The integration run also performs `verify_install` A–G against the same wheels.
 Check B reuses that exact TestPyPI version: it must install and import on Python
 3.12 and 3.13, while Python 3.11 must reject it specifically because its
 `Requires-Python` metadata is `>=3.12`. A *pinned* rejection is the only evidence
@@ -156,7 +156,7 @@ on 3.11 backtracked to `2026.7.29.1` and installed a stale, JAX-less stack
 silently. The `2026.7.29.1.post1` tombstone refuses it, and this leg is what
 stops the backtrack reopening.
 
-That TestPyPI A–F result feeds the install-verification readiness leg (see
+That TestPyPI A–G result feeds the install-verification readiness leg (see
 "How the gate enforces these"), tagged `index: testpypi`. It proves the wheels
 **about to ship** install, which is the right evidence for a release gate, and
 is reported as such rather than as proof that installing from PyPI works today.
