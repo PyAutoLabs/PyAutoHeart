@@ -233,6 +233,18 @@ def _boards_nav_html() -> str:
              {key: f"{base}/{repo}/" for key, repo in BOARD_FAMILY})
     return t_.boards_footer(links, BOARD_KEY)
 
+
+def _html_maintenance() -> str:
+    """One link to what maintenance did about these checks (the Brain's
+    Homeostasis page). A pointer only: nothing here reads that page, and it
+    never enters the verdict, the score or monitoring. It sits above the
+    section, because the shared layout folds each section shut."""
+    base = PAGES_URL.rsplit("/", 2)[0]
+    return ('<p class="maintenance-link">Is upkeep helping? '
+            f'<a href="{base}/PyAutoBrain/homeostasis/">See what maintenance has '
+            'fixed and what is still waiting</a>.</p>')
+
+
 # v2: sections gained links/action/observed_ago; the board gained structured
 # `blockers` ({text, severity, repo, repo_url, run_url, prompt}). Additive.
 # v3: a blocker gained `command` (the shell remedy behind a stale row, None
@@ -2737,6 +2749,7 @@ def _render_html(board: Board) -> str:
 {hero}
 {panel}
 {resource_html}
+{_html_maintenance()}
 <h2 id="observed-checks">Observed checks</h2>
 <div class="board">{''.join(rows)}{_html_over_budget(board.performance)}{_html_noise(board.performance)}</div>
 <section aria-labelledby="score-heading">
