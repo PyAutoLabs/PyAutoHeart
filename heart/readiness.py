@@ -115,7 +115,9 @@ A ``score`` (0–100, weighted penalties) is advisory/sortable only — the colo
 not the number, is the gate. Each stale reason also travels with the gate key
 that produced it in ``stale_details`` (additive — the flat reason lists are
 unchanged), so a surface can look up the check that closes a gap instead of
-parsing the sentence. ``compute`` is a pure function of the snapshot for
+parsing the sentence. Every reason of every tier also has an entry in
+``reasons_detail``, index-aligned with ``reasons``, whose ``id`` stays the same
+while the failure does (see ``_Reasons``). ``compute`` is a pure function of the snapshot for
 easy testing and never raises on partial/malformed data.
 """
 
@@ -123,9 +125,11 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import math
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any, Sequence
@@ -285,17 +289,155 @@ def _age_days(ts: Any, ref: datetime.datetime | None) -> float | None:
     return (ref - t).total_seconds() / 86400.0
 
 
+# A GitHub runner's checkout root, with the directory workspace-validation.yml
+# checks the workspace out into.
+_RUNNER_ROOT = re.compile(
+    r"^.*/(?:runner|actions-runner[^/]*)/_?work/[^/]+/[^/]+/(?:workspace/)?")
+
+
+def _workspace_path(path: Any) -> str:
+    """A script path relative to its workspace, whichever machine ran it.
+
+    An absolute path under neither a runner checkout nor a ``scripts/`` folder
+    has no root we know, so it is returned as it is."""
+    p = str(path or "").replace("\\", "/")
+    p = _RUNNER_ROOT.sub("", p)
+    if p.startswith("/") and "/scripts/" in p:
+        p = "scripts/" + p.split("/scripts/", 1)[1]
+    return p.removeprefix("./")
+
+
+def failure_signature(failures: Any) -> str:
+    """Which scripts failed, as a short hash: equal for the same set of
+    (project, script, reason) in any order and on any runner. ``""`` when the
+    report lists no failures — unknown, not "nothing failed"."""
+    rows = sorted({
+        (str(f.get("project") or ""), _workspace_path(f.get("script")),
+         str(f.get("reason") or ""))
+        for f in (failures if isinstance(failures, list) else []) if isinstance(f, dict)
+    })
+    if not rows:
+        return ""
+    return hashlib.sha256(json.dumps(rows).encode()).hexdigest()[:16]
+
+
+def _failing_run_url(report: dict, failed_stages: Sequence[str]) -> str:
+    """The run a failed validation report's evidence came from, or ``""``.
+
+    In order: the first failed stage with a known run; the one run every listed
+    failure links to; the report's only stage. Otherwise the report does not
+    say which run failed, and naming one would be a guess."""
+    stages = report.get("stages") if isinstance(report.get("stages"), dict) else {}
+    urls = report.get("run_urls") if isinstance(report.get("run_urls"), dict) else {}
+
+    def url(name: str) -> str:
+        entry = stages.get(name)
+        own = entry.get("run_url") if isinstance(entry, dict) else None
+        return str(own or urls.get(name) or "")
+
+    if failed_stages:
+        return next((u for u in map(url, failed_stages) if u), "")
+    failures = report.get("failures")
+    logs = {str(f["log_url"]) for f in (failures if isinstance(failures, list) else [])
+            if isinstance(f, dict) and f.get("log_url")}
+    if logs:
+        return logs.pop() if len(logs) == 1 else ""
+    return url(next(iter(stages))) if len(stages) == 1 else ""
+
+
+def _ci_evidence(ci: dict, workflow: str = "") -> dict[str, str]:
+    """The run behind a red CI conclusion: the named workflow's, or the
+    sidecar's representative run. ``evidence_ts`` is when that run started."""
+    entries = ci.get("workflows")
+    entries = entries if isinstance(entries, dict) else {}
+    if workflow:
+        entry = entries.get(workflow)
+        entry = entry if isinstance(entry, dict) else {}
+        return {"workflow": workflow, "run_url": entry.get("url"),
+                "evidence_ts": entry.get("created_at")}
+    url = ci.get("url")
+    started = next((e.get("created_at") for e in entries.values()
+                    if isinstance(e, dict) and url and e.get("url") == url), "")
+    return {"workflow": ci.get("workflow"), "run_url": url, "evidence_ts": started}
+
+
+def _reason_id(key: str, *subject: Any) -> str:
+    return ":".join([key, *(str(part) for part in subject)])
+
+
+class _Reasons:
+    """The reasons of one verdict. Each is one record holding its sentence AND
+    its identity, and the flat lists are read off the records, so the two
+    cannot drift apart.
+
+    ``id`` is the gate key plus the stable subject the caller names (a repo, a
+    workflow, a quarantined script...), joined by ``:``. It never holds a
+    count, an age, a version, a run number or the date of a reading, so two
+    readings of one failure share it. (A quarantine entry's own filed date is
+    part of its id: it is fixed, and says which entry this is.) Those details are in ``text`` and the evidence fields,
+    which are ``""`` when Heart does not know them."""
+
+    EVIDENCE = ("repo", "workflow", "run_url", "wheel_version", "evidence_ts",
+                "failure_signature")
+
+    def __init__(self) -> None:
+        self._filed: dict[str, list[tuple[dict[str, str], str]]] = {
+            "red": [], "yellow": [], "stale": []}
+
+    def file(self, severity: str, text: str, key: str, *subject: Any,
+             distinct: Any = "", **evidence: Any) -> None:
+        """``distinct`` is something stable that tells this reason from another
+        with the same key and subject. It enters the id only while there is such
+        another, so an id does change when its twin appears or goes. Anything
+        that can really occur twice belongs in ``subject`` instead."""
+        detail = {"id": _reason_id(key, *subject),
+                  "key": key, "severity": severity, "text": text}
+        for name in self.EVIDENCE:
+            detail[name] = str(evidence.pop(name, None) or "")
+        if evidence:
+            raise TypeError(f"unknown evidence field(s): {sorted(evidence)}")
+        self._filed[severity].append((detail, str(distinct or "")))
+
+    def texts(self, severity: str) -> list[str]:
+        return [d["text"] for d, _ in self._filed[severity]]
+
+    def details(self) -> list[dict[str, str]]:
+        """Every record, red then yellow then stale, with unique ids.
+
+        Reasons that share an id get a hash of their ``distinct`` appended.
+        Copies that are identical even in that get a copy number: nothing tells
+        them apart, so it does not matter which copy takes which number."""
+        rows = [row for tier in ("red", "yellow", "stale") for row in self._filed[tier]]
+        ids = [d["id"] for d, _ in rows]
+        out: list[dict[str, str]] = []
+        used: set[str] = set()
+        for detail, distinct in rows:
+            rid = detail["id"]
+            if ids.count(rid) > 1 and distinct:
+                rid += "~" + hashlib.sha256(distinct.encode()).hexdigest()[:8]
+            unique, copy = rid, 1
+            while unique in used:
+                copy += 1
+                unique = f"{rid}~{copy}"
+            used.add(unique)
+            out.append({**detail, "id": unique})
+        return out
+
+
 def compute(
     snapshot: dict | None,
     libraries: Sequence[str] | None = None,
     required_workflows: dict[str, list[str]] | None = None,
     profile: str = "default",
     quarantine: list[Any] | None = None,
+    gated_workspaces: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Pure verdict function. Never raises on missing/partial data.
 
     ``quarantine`` is the Stage 3 quarantine's raw entries (default: the
-    repo-tracked ``config/stage3_quarantine.yaml``, PyAutoHeart#344)."""
+    repo-tracked ``config/stage3_quarantine.yaml``, PyAutoHeart#344).
+    ``gated_workspaces`` is every workspace whose CI should be in the snapshot
+    (default: the polled ones); it only feeds ``unobserved``."""
     snapshot = snapshot or {}
     libs = list(libraries) if libraries is not None else load_release_gate_names()
     req_wf = required_workflows if required_workflows is not None else load_required_workflows()
@@ -303,16 +445,11 @@ def compute(
     ref = _parse_ts(snapshot.get("ts")) or datetime.datetime.now(datetime.timezone.utc)
     release_ci = profile == "release-ci"
 
-    red: list[str] = []
-    yellow: list[str] = []
-    # The freshness tier: nothing known-bad, but evidence missing/expired —
-    # remedy is re-running a check. Never receives a reason whose last known
-    # result was adverse (those stay red/yellow); see the module docstring.
-    stale: list[str] = []
-    # The gate key behind each entry of ``stale``, index for index — the
-    # machine-readable identity of a gap, so a consumer looks its remedy up
-    # instead of guessing it from the sentence.
-    stale_keys: list[str] = []
+    # Red, yellow and stale. Stale is the freshness tier: nothing known-bad, but
+    # evidence missing/expired — remedy is re-running a check. It never receives
+    # a reason whose last known result was adverse (those stay red/yellow); see
+    # the module docstring.
+    filed = _Reasons()
     # Out-of-scope-by-profile: dev-box-local evidence gaps under release-ci.
     # Listed for transparency (never silently green) but non-gating — the
     # module docstring's "Profiles" section is the rule's home.
@@ -323,38 +460,57 @@ def compute(
     # (None when GitHub did not say). Informational: the rehearsal still covers
     # exactly what a release would publish (M2.4).
     validation_ahead: dict[str, Any] = {}
+    # RED ids this snapshot cannot judge either way. Not a reason: it never
+    # moves the verdict. Without it a RED that vanishes because a run is in
+    # flight or a query failed looks exactly like one that was fixed. An entry
+    # also covers every id that extends it (``validation_failed`` covers
+    # ``validation_failed:integrate``), for when the subject is unknown too.
+    unobserved: set[str] = set()
+
+    def cannot_judge(key: str, *subject: Any) -> None:
+        unobserved.add(_reason_id(key, *subject))
 
     def hit(key: str, n: int = 1) -> None:
         counts[key] = counts.get(key, 0) + n
 
-    def add_stale(msg: str, key: str) -> None:
-        """File an evidence gap: its sentence, its gate key, its penalty."""
-        stale.append(msg)
-        stale_keys.append(key)
+    def add(severity: str, text: str, key: str, *subject: Any, **evidence: Any) -> None:
+        """File a reason (``_Reasons.file``) and count its penalty."""
+        filed.file(severity, text, key, *subject, **evidence)
         hit(key)
 
-    def repo_red(repo: str, key: str, text: str, workflow: str = "") -> None:
-        red.append(text)
-        hit(key)
+    def add_stale(msg: str, key: str, *subject: Any, **evidence: Any) -> None:
+        """File an evidence gap."""
+        add("stale", msg, key, *subject, **evidence)
+
+    def repo_red(repo: str, key: str, text: str, workflow: str = "", /, **evidence: Any) -> None:
+        # ``workflow`` is part of the reason. A rolled-up conclusion names none
+        # there; which workflow it came from is evidence (``_ci_evidence``).
+        subject = (repo, workflow) if workflow else (repo,)
+        add("red", text, key, *subject, repo=repo, **evidence)
         repository_reasons.append({"repo": repo, "key": key, "text": text,
                                    "severity": "red", "workflow": workflow})
 
-    def scope_local(msg: str, key: str) -> None:
+    def repo_stale(repo: str, key: str, text: str, **evidence: Any) -> None:
+        add_stale(text, key, repo, repo=repo, **evidence)
+        repository_reasons.append({"repo": repo, "key": key,
+                                   "text": text, "severity": "stale"})
+
+    def scope_local(msg: str, key: str, *subject: Any, **evidence: Any) -> None:
         """File a *gap* in dev-box-local evidence: stale on the default
         profile; out-of-scope (na, non-gating) under release-ci. Adverse
         local evidence never routes through here — it stays red/yellow."""
         if release_ci:
             na.append(msg + " (dev-box-local — out of scope for release-ci)")
         else:
-            add_stale(msg, key)
+            add_stale(msg, key, *subject, **evidence)
 
     # --- library gates (RED) ---
     for lib in libs:
         body = repos.get(lib)
         if not isinstance(body, dict) or not body:
-            add_stale(f"{lib}: status unknown", "lib_unknown")
-            repository_reasons.append({"repo": lib, "key": "lib_unknown",
-                                       "text": stale[-1], "severity": "stale"})
+            repo_stale(lib, "lib_unknown", f"{lib}: status unknown")
+            for key in ("lib_ci", "lib_branch", "lib_dirty", "lib_behind"):
+                cannot_judge(key, lib)
             continue
         ci = body.get("ci_status", {}) or {}
         conclusion = ci.get("conclusion")
@@ -362,22 +518,32 @@ def compute(
             # The CI query failed, so we have no evidence either way. That is a
             # STALE "unknown", never a pass — and it must be *said*, because a
             # silent unknown here is indistinguishable from a healthy repo.
-            add_stale(f"{lib}: CI status unavailable ({ci['error']})",
-                      "lib_ci_unavailable")
-            repository_reasons.append({"repo": lib, "key": "lib_ci_unavailable",
-                                       "text": stale[-1], "severity": "stale"})
+            repo_stale(lib, "lib_ci_unavailable",
+                       f"{lib}: CI status unavailable ({ci['error']})",
+                       evidence_ts=ci.get("ts"))
         elif conclusion not in (None, "", "success"):
-            repo_red(lib, "lib_ci", f"{lib}: CI {conclusion}")
+            repo_red(lib, "lib_ci", f"{lib}: CI {conclusion}", **_ci_evidence(ci))
+        if ci.get("error") or conclusion in (None, ""):
+            cannot_judge("lib_ci", lib)  # includes a run still in progress
         rs = body.get("repo_state", {}) or {}
+        if not rs.get("branch"):
+            cannot_judge("lib_branch", lib)
+        if "dirty_real" not in rs and "dirty_files" not in rs:
+            cannot_judge("lib_dirty", lib)
+        if "behind" not in rs or rs.get("upstream") == "":
+            cannot_judge("lib_behind", lib)
         branch = rs.get("branch")
         if branch and branch != "main":
-            repo_red(lib, "lib_branch", f"{lib}: on branch {branch} (not main)")
+            repo_red(lib, "lib_branch", f"{lib}: on branch {branch} (not main)",
+                     evidence_ts=rs.get("ts"))
         dirty_real = _as_int(rs.get("dirty_real", rs.get("dirty_files", 0)))
         if dirty_real > 0:
-            repo_red(lib, "lib_dirty", f"{lib}: {dirty_real} uncommitted source change(s)")
+            repo_red(lib, "lib_dirty", f"{lib}: {dirty_real} uncommitted source change(s)",
+                     evidence_ts=rs.get("ts"))
         behind = _as_int(rs.get("behind", 0))
         if behind > 0:
-            repo_red(lib, "lib_behind", f"{lib}: {behind} commit(s) behind origin")
+            repo_red(lib, "lib_behind", f"{lib}: {behind} commit(s) behind origin",
+                     evidence_ts=rs.get("ts"))
 
     # --- workspace CI gate (RED) ---
     # Gate each gated workspace/howto repo on the conclusion of its REQUIRED
@@ -400,17 +566,42 @@ def compute(
             for wf in required:
                 concl = (workflows.get(wf) or {}).get("conclusion")
                 if concl in FAILURE_CONCLUSIONS:
-                    repo_red(name, "ws_ci", f"{name}: {wf} {concl} on main", wf)
+                    repo_red(name, "ws_ci", f"{name}: {wf} {concl} on main", wf,
+                             **_ci_evidence(ci, wf))
+                elif concl != "success" or ci.get("error"):
+                    # Absent, unfinished, or finished without testing (skipped).
+                    cannot_judge("ws_ci", name, wf)
         else:
             # Pre-structured sidecar: fall back to the rolled-up conclusion.
             concl = ci.get("conclusion")
             if concl in FAILURE_CONCLUSIONS:
-                repo_red(name, "ws_ci", f"{name}: CI {concl} on main")
+                repo_red(name, "ws_ci", f"{name}: CI {concl} on main", **_ci_evidence(ci))
+            elif concl != "success" or ci.get("error"):
+                cannot_judge("ws_ci", name)
+
+    # A gated workspace Heart polls but this snapshot has no usable CI for.
+    if gated_workspaces is None:
+        try:
+            gated_workspaces = [n for n, g in load_repo_groups().items()
+                                if g in GATED_WORKSPACE_GROUPS and req_wf.get(g)]
+        except Exception:  # noqa: BLE001 — informational: it must never cost the verdict
+            gated_workspaces = []
+            cannot_judge("ws_ci")  # which workspaces are gated is unknown: all of them
+    for name in gated_workspaces:
+        body = repos.get(name)
+        ci = body.get("ci_status") if isinstance(body, dict) else None
+        if not isinstance(ci, dict) or ci.get("group") not in GATED_WORKSPACE_GROUPS:
+            cannot_judge("ws_ci", name)
 
     # --- test-run gate (RED if false, YELLOW if unknown) ---
     test_run = snapshot.get("test_run")
     if isinstance(test_run, dict) and "ready" in test_run:
         ready = test_run.get("ready")
+        # ``ts`` and ``cloud_url`` describe the cloud run whenever there is one.
+        # They are this reason's evidence only if that run is the failing side.
+        cloud_only_ok = bool(test_run.get("cloud_url")) and test_run.get("cloud_ready") is not False
+        test_failure = {} if cloud_only_ok else {
+            "run_url": test_run.get("cloud_url"), "evidence_ts": test_run.get("ts")}
         if ready is False:
             # Workspace scripts/notebooks carry standing debt; failing validation
             # is advisory (YELLOW), not a release blocker. Real blockers are the
@@ -436,25 +627,23 @@ def compute(
                     )
                     if len(scripts) > 3:
                         msg += f", +{len(scripts) - 3} more"
-                yellow.append(msg + ")")
+                msg += ")"
             else:
-                yellow.append(
-                    f"workspace validation failing ({label}; counts not ingested — see run)"
-                )
-            hit("test_failing")
+                msg = f"workspace validation failing ({label}; counts not ingested — see run)"
+            add("yellow", msg, "test_failing", **test_failure)
         elif ready is True:
             # Passing-but-expired evidence is a freshness gap, not a warning —
             # the last known result was good.
             age = _age_days(test_run.get("ts"), ref)
             if age is not None and age > TEST_STALE_DAYS:
-                scope_local(f"test run stale ({int(age)}d old)", "test_stale")
+                scope_local(f"test run stale ({int(age)}d old)", "test_stale",
+                            run_url=test_run.get("cloud_url"), evidence_ts=test_run.get("ts"))
         else:
             scope_local("test run status unknown", "test_unknown")
         # parked staleness (YELLOW)
         parked = _as_int(test_run.get("parked_stale_count", 0))
         if parked > 0:
-            yellow.append(f"{parked} stale parked script(s)")
-            hit("parked")
+            add("yellow", f"{parked} stale parked script(s)", "parked")
     else:
         scope_local("test run status unknown (no report.json)", "test_unknown")
 
@@ -465,24 +654,34 @@ def compute(
             if not isinstance(w, dict):
                 continue
             status = str(w.get("status", "")).upper()
+            floor = (w.get("workspace"), w.get("library"))
+            floor_ev = {"repo": w.get("workspace"), "evidence_ts": skew.get("ts"),
+                        "distinct": w.get("floor")}
             if status == "UNSATISFIABLE":
-                red.append(
+                add(
+                    "red",
                     f"{w.get('workspace')}: floor {w.get('floor')} exceeds newest "
                     f"{w.get('library')} release {w.get('newest_release')} "
-                    f"(no installable version satisfies it)"
+                    f"(no installable version satisfies it)",
+                    "skew_unsatisfiable", *floor, **floor_ev,
                 )
-                hit("skew_unsatisfiable")
             elif status == "BAD":
-                red.append(
+                add(
+                    "red",
                     f"{w.get('workspace')}: unparseable version "
-                    f"(floor {w.get('floor')} / newest {w.get('newest_release')})"
+                    f"(floor {w.get('floor')} / newest {w.get('newest_release')})",
+                    "skew_bad", *floor, **floor_ev,
                 )
-                hit("skew_bad")
             elif status == "UNKNOWN":
                 add_stale(
                     f"{w.get('workspace')}: newest {w.get('library')} release unknown",
-                    "skew_unknown",
+                    "skew_unknown", *floor, **floor_ev,
                 )
+                cannot_judge("skew_unsatisfiable", *floor)
+                cannot_judge("skew_bad", *floor)
+    if not isinstance(skew, dict) or "workspaces" not in skew:
+        cannot_judge("skew_unsatisfiable")
+        cannot_judge("skew_bad")
 
     # --- version skew, PyPI yank leg (deep `version_skew --pypi`; the slice is
     # absent until that on-demand probe has run — absence is no signal) ---
@@ -492,28 +691,39 @@ def compute(
             if not isinstance(w, dict):
                 continue
             status = str(w.get("status", "")).upper()
+            floor = (w.get("workspace"), w.get("package"))
+            floor_ev = {"repo": w.get("workspace"), "evidence_ts": skew_pypi.get("ts"),
+                        "distinct": w.get("floor")}
             if status == "UNSATISFIABLE":
-                red.append(
+                add(
+                    "red",
                     f"{w.get('workspace')}: no installable {w.get('package')} release "
-                    f"on PyPI satisfies floor {w.get('floor')} (all candidates yanked)"
+                    f"on PyPI satisfies floor {w.get('floor')} (all candidates yanked)",
+                    "skew_pypi_unsatisfiable", *floor, **floor_ev,
                 )
-                hit("skew_pypi_unsatisfiable")
             elif status == "BAD":
-                red.append(
-                    f"{w.get('workspace')}: unparseable floor {w.get('floor')} (PyPI leg)"
+                add(
+                    "red",
+                    f"{w.get('workspace')}: unparseable floor {w.get('floor')} (PyPI leg)",
+                    "skew_pypi_bad", *floor, **floor_ev,
                 )
-                hit("skew_pypi_bad")
             elif status == "FLOOR_YANKED":
-                yellow.append(
+                add(
+                    "yellow",
                     f"{w.get('workspace')}: floor {w.get('floor')} names a yanked/"
-                    f"unavailable {w.get('package')} release — bump the floor"
+                    f"unavailable {w.get('package')} release — bump the floor",
+                    "skew_pypi_floor_yanked", *floor, **floor_ev,
                 )
-                hit("skew_pypi_floor_yanked")
             elif status == "UNKNOWN":
                 add_stale(
                     f"{w.get('workspace')}: PyPI unreachable for {w.get('package')}",
-                    "skew_pypi_unknown",
+                    "skew_pypi_unknown", *floor, **floor_ev,
                 )
+                cannot_judge("skew_pypi_unsatisfiable", *floor)
+                cannot_judge("skew_pypi_bad", *floor)
+    if not isinstance(skew_pypi, dict) or "workspaces" not in skew_pypi:
+        cannot_judge("skew_pypi_unsatisfiable")
+        cannot_judge("skew_pypi_bad")
 
     # --- manifest drift (YELLOW — identity hygiene vs PyAutoMind/repos.yaml) ---
     manifest = snapshot.get("manifest_drift")
@@ -521,10 +731,11 @@ def compute(
         for label, chk in (manifest.get("checks") or {}).items():
             if isinstance(chk, dict) and not chk.get("ok", True):
                 n = len(chk.get("problems") or [])
-                yellow.append(
-                    f"manifest drift: {label} — {n} mismatch(es) vs PyAutoMind/repos.yaml"
+                add(
+                    "yellow",
+                    f"manifest drift: {label} — {n} mismatch(es) vs PyAutoMind/repos.yaml",
+                    "manifest_drift", label, evidence_ts=manifest.get("ts"),
                 )
-                hit("manifest_drift")
 
     # --- required-workflow drift (YELLOW — a gate that is not wired up) ---
     #
@@ -539,11 +750,13 @@ def compute(
             if not isinstance(row, dict):
                 continue
             for wf in row.get("missing") or []:
-                yellow.append(
+                add(
+                    "yellow",
                     f"{row.get('name')}: required workflow '{wf}' has no workflow "
-                    f"file — CI can never roll up green"
+                    f"file — CI can never roll up green",
+                    "required_workflow_drift", row.get("name"), wf,
+                    repo=row.get("name"), workflow=wf, evidence_ts=wf_drift.get("ts"),
                 )
-                hit("required_workflow_drift")
         # A repo whose workflow list could not be read is an unknown, never an
         # implied pass: without it a missing gate would hide behind the error.
         unreadable = [
@@ -555,7 +768,7 @@ def compute(
             add_stale(
                 "required workflows unverified (workflow list unreadable): "
                 + ", ".join(sorted(unreadable)),
-                "required_workflow_unknown",
+                "required_workflow_unknown", evidence_ts=wf_drift.get("ts"),
             )
 
     # --- install verification (deep check: RED on fail, YELLOW if stale/unrun) ---
@@ -582,21 +795,23 @@ def compute(
     vi = snapshot.get("verify_install")
     if isinstance(vi, dict) and "ready" in vi:
         index = str(vi.get("index") or "index unknown")
+        vi_ev = {"wheel_version": vi.get("version"), "evidence_ts": vi.get("ts")}
         if vi.get("ready") is False:
             failed = [
                 str(c.get("check"))
                 for c in (vi.get("checks") or [])
                 if isinstance(c, dict) and str(c.get("status")).upper() == "FAIL"
             ]
-            red.append(
-                f"install verification FAILED ({index}; checks {', '.join(failed) or '?'})"
+            add(
+                "red",
+                f"install verification FAILED ({index}; checks {', '.join(failed) or '?'})",
+                "install_not_ready", index, ",".join(sorted(set(failed))) or "?", **vi_ev,
             )
-            hit("install_not_ready")
         elif index == "find-links":
             add_stale(
                 "install verification development-only (find-links; "
                 "PyPI/TestPyPI evidence required)",
-                "install_non_release",
+                "install_non_release", index, **vi_ev,
             )
         else:
             age = _age_days(vi.get("ts"), ref)
@@ -604,10 +819,13 @@ def compute(
                 add_stale(
                     f"install verification stale ({index}, "
                     + ("age unknown)" if age is None else f"{int(age)}d old)"),
-                    "install_stale",
+                    "install_stale", index, **vi_ev,
                 )
     else:
         add_stale("install verification not run", "install_unknown")
+    if not isinstance(vi, dict) or not isinstance(vi.get("ready"), bool) or (
+            vi["ready"] and vi.get("index") == "find-links"):
+        cannot_judge("install_not_ready")
 
     # --- release-validation gate (hard) -------------------------------------
     # GREEN-for-release now REQUIRES a fresh, passing validation_report whose
@@ -628,23 +846,30 @@ def compute(
     vr = snapshot.get("validation_report")
     if isinstance(vr, dict) and vr:
         outcome = validate.report_outcome(vr)
+        vr_ev = {"wheel_version": vr.get("testpypi_version"), "evidence_ts": vr.get("ts")}
         if outcome == "incomplete":
             # Nothing is wrong; the rehearsal evidence is simply absent. The
             # wording must contain "release validation" — the Health Agent
             # classifier matches on that string to route the remedy.
             add_stale("release validation incomplete: no rehearsal for current source",
-                      "validation_absent")
+                      "validation_absent", "incomplete", **vr_ev)
         elif outcome == "fail":
             vr_stages = vr.get("stages")
             failed_stages = [
                 n for n, s in (vr_stages if isinstance(vr_stages, dict) else {}).items()
                 if isinstance(s, dict) and s.get("status") == "fail"
             ]
-            red.append(
+            # The id says only that these stages failed. Two different failures
+            # can share it, so the evidence that separates them goes beside it.
+            add(
+                "red",
                 "release validation FAILED"
-                + (f" (stage {', '.join(failed_stages)})" if failed_stages else "")
+                + (f" (stage {', '.join(failed_stages)})" if failed_stages else ""),
+                "validation_failed",
+                *([",".join(sorted(map(str, failed_stages)))] if failed_stages else []),
+                run_url=_failing_run_url(vr, failed_stages),
+                failure_signature=failure_signature(vr.get("failures")), **vr_ev,
             )
-            hit("validation_failed")
         elif outcome == "pass":
             commit_shas = vr.get("commit_shas") or {}
             mismatched: list[str] = []
@@ -687,22 +912,22 @@ def compute(
                     not_ancestor.append(lib)
             if not commit_shas:
                 add_stale("release validation source unconfirmed (no commit_shas)",
-                          "validation_unknown")
+                          "validation_unknown", "no_commit_shas", **vr_ev)
             elif not_ancestor:
                 add_stale(
                     "release validation stale: rehearsed commit not an ancestor of main ("
                     + ", ".join(not_ancestor) + ")",
-                    "validation_stale_sha",
+                    "validation_stale_sha", "not_ancestor", **vr_ev,
                 )
             elif unproven:
                 add_stale(
                     "release validation stale: source moved since rehearsal ("
                     + ", ".join(unproven) + "; ancestry unproven)",
-                    "validation_stale_sha",
+                    "validation_stale_sha", "unproven", **vr_ev,
                 )
             elif confirmed == 0 and not validation_ahead:
                 add_stale("release validation source unconfirmed (current HEADs unknown)",
-                          "validation_unknown")
+                          "validation_unknown", "heads_unknown", **vr_ev)
             elif unconfirmed:
                 # Some libs matched, but at least one gated repo's SHA could not
                 # be confirmed either way — an unknown must never be silently
@@ -710,12 +935,12 @@ def compute(
                 add_stale(
                     "release validation partially unconfirmed (repo(s) with unknown "
                     "current HEAD: " + ", ".join(unconfirmed) + ")",
-                    "validation_unknown",
+                    "validation_unknown", "partial", **vr_ev,
                 )
             elif vr_profile != "release":
                 add_stale(
                     f"release validation profile '{vr.get('profile') or '?'}' is not 'release'",
-                    "validation_profile",
+                    "validation_profile", vr_profile or "?", **vr_ev,
                 )
             else:
                 age = _age_days(vr.get("ts"), ref)
@@ -723,13 +948,25 @@ def compute(
                     add_stale(
                         "release validation stale "
                         + ("(age unknown)" if age is None else f"({int(age)}d old)"),
-                        "validation_stale",
+                        "validation_stale", **vr_ev,
                     )
                 # else: fresh, passing, matching, release profile → GREEN-eligible
         else:
-            add_stale("release validation status unknown", "validation_unknown")
+            add_stale("release validation status unknown",
+                      "validation_unknown", "outcome", **vr_ev)
     else:
-        add_stale("no release validation for current source", "validation_absent")
+        add_stale("no release validation for current source",
+                  "validation_absent", "no_report")
+
+    # The newest rehearsal has no pass and no failure to read: no report (never
+    # run, still running, or its artifact unreadable: the collector ingests
+    # nothing in all three), or a report that does not settle it.
+    vr_known = isinstance(vr, dict) and validate.report_outcome(vr) in ("pass", "fail")
+    if not vr_known:
+        cannot_judge("validation_failed")
+    if not isinstance(vr, dict) or not vr.get("per_project"):
+        # No per-project results, so no record of which scripts were skipped.
+        cannot_judge("quarantine_expired", "skipped")
 
     # --- Stage 3 quarantine (PyAutoHeart#344; ruling 2026-11-12) ---
     # An ACTIVE entry is YELLOW with the list: its script was skipped, and a
@@ -738,11 +975,14 @@ def compute(
     # too: an unreadable policy is never an empty one.
     try:
         q_entries = quarantine if quarantine is not None else _quarantine.load()
-        q_red, q_yellow = _quarantine.readiness_reasons(q_entries, ref.date())
+        q_red, q_yellow = _quarantine.readiness_rows(q_entries, ref.date())
         q_active = _quarantine.classify(q_entries, ref.date())["active"]
     except (OSError, ValueError, yaml.YAMLError) as exc:
-        q_red, q_yellow = [f"Stage 3 quarantine file unreadable: {exc}"], []
+        q_red, q_yellow = [{"text": f"Stage 3 quarantine file unreadable: {exc}",
+                            "subject": ("file_unreadable",)}], []
         q_active = []
+        cannot_judge("quarantine_expired", "expired")
+        cannot_judge("quarantine_refused", "refused")
     # What the ingested rehearsal ACTUALLY skipped. The live file alone is not
     # enough: once an entry is removed or expires, a rehearsal that never ran
     # its script would read GREEN (and M2.4 ancestry keeps it fresh). Each
@@ -756,19 +996,30 @@ def compute(
         key = (str(e.get("workspace")), str(e.get("script")))
         label = (f"{key[0]}/{key[1]}" if e.get("script")
                  else f"{row.get('project')}: {row.get('script')}")
+        # One entry can skip a script in several projects, so the skipped script
+        # itself is part of the subject.
+        q_row = {
+            "subject": ("skipped", *(key if e.get("script") else ()),
+                        row.get("project"), _workspace_path(row.get("script"))),
+            "repo": e.get("workspace"),
+            "wheel_version": vr.get("testpypi_version"), "evidence_ts": vr.get("ts"),
+        }
         if key in live:
-            q_yellow.append(f"Stage 3 rehearsal skipped {label} (quarantined, "
-                            f"{row.get('quarantined') or e.get('bug')})")
+            q_yellow.append({**q_row, "text":
+                             f"Stage 3 rehearsal skipped {label} (quarantined, "
+                             f"{row.get('quarantined') or e.get('bug')})"})
         else:
-            q_red.append(f"Stage 3 rehearsal skipped {label}, but its quarantine "
-                         "is no longer active — re-run the rehearsal so it runs")
-    for t in q_red:
-        red.append(t)
-        hit("quarantine_expired" if ("EXPIRED" in t or "no longer active" in t)
-            else "quarantine_refused")
-    for t in q_yellow:
-        yellow.append(t)
-        hit("quarantine_active")
+            q_red.append({**q_row, "text":
+                          f"Stage 3 rehearsal skipped {label}, but its quarantine "
+                          "is no longer active — re-run the rehearsal so it runs"})
+    for severity, q_rows in (("red", q_red), ("yellow", q_yellow)):
+        for q_row in q_rows:
+            t = q_row.pop("text")
+            q_key = ("quarantine_active" if severity == "yellow" else
+                     "quarantine_expired" if ("EXPIRED" in t or "no longer active" in t)
+                     else "quarantine_refused")
+            add(severity, t, q_key, *q_row.pop("subject"), **q_row)
+    stage3_quarantine = [d["text"] for d in filed.details() if d["key"] == "quarantine_active"]
     # A pass on Stage 3's one retry is recorded as flaky (shown, not a tier).
     stage3_flaky = [f for f in ((vr or {}).get("flaky") or []) if isinstance(f, dict)] \
         if isinstance(vr, dict) else []
@@ -787,6 +1038,8 @@ def compute(
     tp_repos = tp.get("repos") if isinstance(tp, dict) else None
     if isinstance(tp_repos, dict) and tp_repos:
         identity = str(tp.get("identity") or "identity unknown")
+        # The subject is the credential, not the repos it was tried on.
+        tp_ev = {"run_url": tp.get("run_url"), "evidence_ts": tp.get("checked_at")}
         refused = [lib for lib in libs
                    if isinstance(tp_repos.get(lib), dict) and tp_repos[lib].get("push") is False]
         unproven = [lib for lib in libs
@@ -794,28 +1047,33 @@ def compute(
                     or not isinstance(tp_repos[lib].get("push"), bool)]
         age = _age_days(tp.get("checked_at"), ref)
         if refused:
-            red.append(f"release push credential refused ({identity}): {', '.join(refused)}")
-            hit("token_push_refused")
+            add("red", f"release push credential refused ({identity}): {', '.join(refused)}",
+                "token_push_refused", identity, **tp_ev)
         elif unproven:
             add_stale(f"release push credential unverified ({identity}): {', '.join(unproven)}",
-                      "token_push_unknown")
+                      "token_push_unknown", identity, **tp_ev)
         elif age is None or age * 24 > TOKEN_PUSH_STALE_HOURS:
             add_stale(
                 f"release push credential check stale ({identity}, "
                 + ("age unknown)" if age is None else f"{int(age * 24)}h old)"),
-                "token_push_stale",
+                "token_push_stale", identity, **tp_ev,
             )
     else:
         add_stale("release push credential check not run", "token_push_unknown")
 
+    pushes = [row.get("push") if isinstance(row, dict) else None
+              for row in ((tp_repos if isinstance(tp_repos, dict) else {}).get(lib) for lib in libs)]
+    if False not in pushes and None in pushes:
+        cannot_judge("token_push_refused")
+
     # --- script timing (YELLOW) ---
     timing = snapshot.get("script_timing", {}) or {}
     if _as_int(timing.get("red_count", 0)) > 0:
-        yellow.append(f"{_as_int(timing.get('red_count'))} script timing regression(s)")
-        hit("timing_red")
+        add("yellow", f"{_as_int(timing.get('red_count'))} script timing regression(s)",
+            "timing_red", evidence_ts=timing.get("ts"))
     elif _as_int(timing.get("yellow_count", 0)) > 0:
-        yellow.append(f"{_as_int(timing.get('yellow_count'))} slow script(s)")
-        hit("timing_yellow")
+        add("yellow", f"{_as_int(timing.get('yellow_count'))} slow script(s)",
+            "timing_yellow", evidence_ts=timing.get("ts"))
 
     # --- profiling pinned-value drift (YELLOW) ---
     # autolens_profiling result JSONs record drift against pinned
@@ -828,14 +1086,16 @@ def compute(
     drift_findings = drift.get("findings") or []
     if drift_findings:
         for f in drift_findings[:5]:
-            yellow.append(
-                f"profiling drift: {f.get('path')} "
-                f"[{', '.join(str(d.get('label')) for d in (f.get('drift') or []))}]"
-            )
-            hit("profiling_drift")
+            labels = ", ".join(str(d.get("label")) for d in (f.get("drift") or []))
+            add("yellow", f"profiling drift: {f.get('path')} [{labels}]",
+                "profiling_drift", f.get("path"), distinct=labels,
+                evidence_ts=drift.get("ts"))
         if len(drift_findings) > 5:
-            yellow.append(
-                f"profiling drift: +{len(drift_findings) - 5} more drifted result(s)"
+            # Shown, but never scored: filed without a penalty hit.
+            filed.file(
+                "yellow",
+                f"profiling drift: +{len(drift_findings) - 5} more drifted result(s)",
+                "profiling_drift", "more", evidence_ts=drift.get("ts"),
             )
 
     # --- open PRs across all repos (YELLOW) ---
@@ -844,10 +1104,10 @@ def compute(
             continue
         pr = body.get("open_prs", {}) or {}
         if _as_int(pr.get("open_count", 0)) > 0 and _as_int(pr.get("max_age_days", 0)) >= 7:
-            yellow.append(f"{name}: open PR {_as_int(pr.get('max_age_days'))}d old")
-            hit("open_pr")
+            text = f"{name}: open PR {_as_int(pr.get('max_age_days'))}d old"
+            add("yellow", text, "open_pr", name, repo=name, evidence_ts=pr.get("ts"))
             repository_reasons.append({"repo": name, "key": "open_pr",
-                                       "text": yellow[-1], "severity": "yellow"})
+                                       "text": text, "severity": "yellow"})
 
     # --- release-ci: name the dev-box-local evidence this snapshot never
     # carried, so "out of scope" is a stated fact, not an assumption. Slices
@@ -879,6 +1139,8 @@ def compute(
                           "cap": cap, "points": points})
     score = max(0, min(100, score))
 
+    red, yellow, stale = (filed.texts(tier) for tier in ("red", "yellow", "stale"))
+    reasons_detail = filed.details()
     verdict = "red" if red else ("yellow" if yellow else ("stale" if stale else "green"))
     return {
         "verdict": verdict,
@@ -890,12 +1152,19 @@ def compute(
         "red_reasons": red,
         "yellow_reasons": yellow,
         "stale_reasons": stale,
+        # One record per entry of ``reasons``, in the same order: a stable id,
+        # the gate key, and where the evidence came from (``_Reasons``).
+        "reasons_detail": reasons_detail,
+        # RED ids this snapshot could not judge (see where it is filled). A RED
+        # missing from ``reasons_detail`` is over only if it is not in here.
+        "unobserved": sorted(unobserved),
         # Each stale reason with the gate key that produced it — the surfaces
         # key their remedy off this and never off the sentence. Additive: the
         # flat lists above are the contract every existing consumer reads.
-        "stale_details": [{"text": t, "key": k} for t, k in zip(stale, stale_keys)],
+        "stale_details": [{"text": d["text"], "key": d["key"]}
+                          for d in reasons_detail if d["severity"] == "stale"],
         "na_reasons": na,
-        "stage3_quarantine": q_yellow,
+        "stage3_quarantine": stage3_quarantine,
         "stage3_flaky": stage3_flaky,
         "flaky_reasons": flaky_reasons,
         "validation_ahead": validation_ahead,

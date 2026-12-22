@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from heart import verdict_history
 from heart.timings import append_gates
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,6 +83,7 @@ def test_publish_over_prose_and_repeat_without_duplicate(clones):
 @pytest.mark.parametrize(("name", "content"), [
     ("README.md", README.replace("old", "concurrent board")),
     ("timings/gates.jsonl", '{"date":"2026-10-25"}\n'),
+    ("timings/verdicts.jsonl", '{"verdict":"green"}\n'),
     ("collector.py", "changed input"),
 ])
 def test_conflict_stops_publication_even_with_unchanged_output(clones, name, content):
@@ -92,3 +94,31 @@ def test_conflict_stops_publication_even_with_unchanged_output(clones, name, con
     assert result.returncode != 0
     assert "Dispatch Heart Health on current main" in result.stderr
     assert git(remote, "rev-parse", "main") == git(writer, "rev-parse", "HEAD")
+
+
+def test_the_verdict_history_is_published_when_new_and_when_it_grows(clones):
+    """The commit step must carry a file git has never seen (#417), also when
+    prose landed on main meanwhile, and add to it on the next run."""
+    remote, collector, writer = clones
+    record = collector / "timings/verdicts.jsonl"
+    for day in (1, 2):
+        git(writer, "pull")
+        advance(writer, "README.md", (writer / "README.md").read_text() + f"Prose {day}.\n")
+        assert verdict_history.append(
+            {"ts": f"2026-12-0{day}T05:00:00+00:00", "verdict": "green", "score": 100,
+             "reasons_detail": [], "unobserved": []}, record)
+        result = publish(collector)
+        assert result.returncode == 0, result.stderr
+        published = git(remote, "show", "main:timings/verdicts.jsonl")
+        assert published == record.read_text().strip()
+        assert len(published.splitlines()) == day
+
+
+def test_a_history_that_raced_in_first_is_never_overwritten(clones):
+    remote, collector, writer = clones
+    theirs = '{"verdict":"green"}\n'
+    advance(writer, "timings/verdicts.jsonl", theirs)
+    verdict_history.append({"ts": "2026-12-01T05:00:00+00:00", "verdict": "red", "score": 0,
+                            "reasons_detail": [], "unobserved": []}, collector / "timings/verdicts.jsonl")
+    assert publish(collector).returncode != 0
+    assert git(remote, "show", "main:timings/verdicts.jsonl") == theirs.strip()
