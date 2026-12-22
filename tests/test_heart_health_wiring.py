@@ -93,6 +93,26 @@ def test_the_record_append_sits_between_the_checks_and_the_aggregate():
     assert '--smoke-timings "$HEART_STATE_DIR/smoke_timings.json"' in body
 
 
+def test_the_verdict_is_recorded_after_readiness_and_before_every_render():
+    """Before the render, so board.json's `first_seen` includes this reading;
+    and a failed append is reported without stopping the board (#417)."""
+    _, job = _job()
+    readiness = _step_index(job, "compute readiness verdict")
+    append = _step_index(job, "Append the verdict to its history")
+    renders = [i for i, s in enumerate(job["steps"]) if "heart.dashboard" in s.get("run", "")]
+    commit = _step_index(job, "timing record (own repo only")
+    assert "readiness.run()" in job["steps"][readiness]["run"]
+    assert readiness < append < min(renders) <= max(renders) < commit
+    command, _, fallback = job["steps"][append]["run"].partition("||")
+    assert "python -m heart.verdict_history append" in command
+    assert fallback.strip().startswith('echo "::warning')
+
+
+def test_only_heart_health_writes_the_verdict_history():
+    writers = [p.name for p in WORKFLOWS.glob("*.yml") if "heart.verdict_history" in p.read_text()]
+    assert writers == ["heart-health.yml"]
+
+
 def test_the_commit_step_carries_the_record_beside_the_readme_block():
     """A record nothing commits is a tempfile, not a record."""
     _, job = _job()

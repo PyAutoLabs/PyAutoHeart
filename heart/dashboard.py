@@ -309,6 +309,12 @@ class Board:
     stale_plan: dict | None = None
     fix_plan: dict | None = None
     penalties: list[dict] | None = None
+    # The verdict's `reasons_detail` (stable id + evidence per reason), with
+    # `first_seen` on each red one. Published in board.json only; None when the
+    # verdict predates the field.
+    reasons_detail: list[dict] | None = None
+    # The verdict's `unobserved`: RED ids it could not judge. board.json only.
+    unobserved_ids: list[str] | None = None
     vantage: str = "local snapshot"
     devbox_observed: str | None = None
     # Capture time only; verdict evidence timestamps cannot establish a refresh.
@@ -713,6 +719,7 @@ def build_board(
     stale_after: int = STALE_AFTER_SECONDS,
     devbox: dict | None = None,
     resource_catalogue: dict | None = None,
+    verdict_rows: Sequence[dict | None] = (),
 ) -> Board:
     """Assemble the format-agnostic :class:`Board`. Pure; never raises."""
     snapshot = _portable_cached_prompts(snapshot or {})
@@ -1177,6 +1184,11 @@ def build_board(
         devbox_observed=(f"dev box last observed {format_age(_age_seconds(devbox.get('ts'), now))}"
                          if isinstance(devbox, dict) and devbox.get("ts") else None),
     )
+    details = verdict.get("reasons_detail")
+    if isinstance(details, list):
+        from heart.verdict_history import with_first_seen
+        board.reasons_detail = with_first_seen(details, list(verdict_rows), verdict.get("ts"))
+    board.unobserved_ids = verdict.get("unobserved")
     from heart import monitoring
     board.monitoring = monitoring.assess(board, snapshot, devbox=devbox, now=now)
     if isinstance(devbox, dict):
@@ -2795,6 +2807,13 @@ def to_dict(board: Board) -> dict[str, Any]:
         # Structured, actionable reasons — what the 📋 buttons copy and where
         # they link. The flat lists above stay for v1 consumers.
         "blockers": board.blockers,
+        # Every reason with its stable id and evidence, in verdict order (red,
+        # yellow, stale). `first_seen` is the cloud history's, so it is empty
+        # for a reason only a dev box can observe.
+        "reasons_detail": board.reasons_detail,
+        # RED ids this reading could not judge. One that is missing above and
+        # listed here (itself, or a prefix of it) is not known to be fixed.
+        "unobserved": board.unobserved_ids,
         # One payload that closes every current evidence gap (v3). None when
         # nothing is stale — a sibling board renders it, never re-derives it.
         "stale_plan": board.stale_plan,
@@ -2951,12 +2970,13 @@ def render(
     stale_after: int = STALE_AFTER_SECONDS,
     devbox: dict | None = None,
     resource_catalogue: dict | None = None,
+    verdict_rows: Sequence[dict | None] = (),
 ) -> str:
     """Render the unified board in ``fmt``. Pure: snapshot in → string out."""
     board = build_board(
         snapshot, verdict, validation,
         unobserved=unobserved, now=now, stale_after=stale_after, devbox=devbox,
-        resource_catalogue=resource_catalogue,
+        resource_catalogue=resource_catalogue, verdict_rows=verdict_rows,
     )
     if fmt == "term":
         return _render_term(board, verdict or {}, quiet=quiet)
@@ -3072,8 +3092,17 @@ def main(argv: list[str] | None = None) -> int:
 
     from heart.resources import load as load_resources
     resource_catalogue = load_resources(ns.resources) if fmt == "html" and ns.resources.is_file() else None
+    verdict_rows: Sequence[dict | None] = ()
+    if fmt == "json":
+        try:
+            from heart import verdict_history
+            verdict_rows = verdict_history.read(verdict_history.VERDICTS_FILE)
+        except Exception as e:  # noqa: BLE001 — history is an extra, never the board
+            print(f"warning: could not read the verdict history: {type(e).__name__}: {e}",
+                  file=sys.stderr)
     print(render(snapshot, verdict, validation, fmt=fmt, unobserved=unobserved,
-                 quiet=ns.quiet, stale_after=ns.stale_after, devbox=devbox, resource_catalogue=resource_catalogue))
+                 quiet=ns.quiet, stale_after=ns.stale_after, devbox=devbox, resource_catalogue=resource_catalogue,
+                 verdict_rows=verdict_rows))
     return 0
 
 

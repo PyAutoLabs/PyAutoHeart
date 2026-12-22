@@ -163,17 +163,31 @@ def classify(
     return {"active": active, "expired": expired, "refused": refused}
 
 
-def readiness_reasons(
+def readiness_rows(
     entries: list[Any], today: datetime.date, workspaces: list[str] | set[str] | None = None,
-) -> tuple[list[str], list[str]]:
-    """``(red, yellow)`` reason sentences for the readiness verdict."""
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """``(red, yellow)`` reasons for the readiness verdict.
+
+    Each row is the sentence (``text``) and what it is about: ``subject``, the
+    entry's script, bug task and filed date, which together say which entry it
+    is, so its id does not depend on what else is in the file; ``distinct``, its
+    expiry, for two entries equal in all of that; and ``repo``, its workspace."""
     c = classify(entries, today, workspaces)
-    red = [f"Stage 3 quarantine EXPIRED: {r['label']} ({r['entry'].get('bug')}, "
-           f"{r['why']}) — the script gates again" for r in c["expired"]]
-    red += [f"Stage 3 quarantine entry refused: {r['label']} — {r['why']}"
+
+    def row(kind: str, r: dict[str, Any], text: str) -> dict[str, Any]:
+        e = r["entry"] if isinstance(r["entry"], dict) else {}
+        filed = _date(e.get("filed")) or e.get("filed") or "no filed date"
+        return {"text": text,
+                "subject": (kind, r["label"], e.get("bug") or "no bug", filed),
+                "distinct": e.get("expires"), "repo": e.get("workspace")}
+
+    red = [row("expired", r, f"Stage 3 quarantine EXPIRED: {r['label']} ({r['entry'].get('bug')}, "
+               f"{r['why']}) — the script gates again") for r in c["expired"]]
+    red += [row("refused", r, f"Stage 3 quarantine entry refused: {r['label']} — {r['why']}")
             for r in c["refused"]]
-    yellow = [f"Stage 3 quarantine active ({len(c['active'])}/{MAX_ACTIVE}): {r['label']} "
-              f"({r['entry'].get('bug')}, expires {_date(r['entry']['expires'])})"
+    yellow = [row("active", r, f"Stage 3 quarantine active ({len(c['active'])}/{MAX_ACTIVE}): "
+                  f"{r['label']} ({r['entry'].get('bug')}, "
+                  f"expires {_date(r['entry']['expires'])})")
               for r in c["active"]]
     return red, yellow
 

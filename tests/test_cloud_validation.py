@@ -179,6 +179,21 @@ def test_pending_integration_does_not_use_old_run(evidence):
     assert not (evidence["tmp"] / "validation_report.json").exists()
 
 
+@pytest.mark.parametrize("change", [
+    {"status": "in_progress"}, {"created_at": None}, {"html_url": "https://example.test/runs/21"}])
+def test_an_uningested_newest_run_leaves_a_failed_validation_unjudged(evidence, change):
+    """The collector writes no report for a newest run it cannot read, so a RED
+    from the run before must read as unjudged, not as fixed (#417)."""
+    from tests.test_readiness import make_snapshot, LIBS
+    evidence["integration"].update(change)
+    run(evidence)
+    collected = {name: state._read_json_or_default(evidence["tmp"] / f"{name}.json", {})
+                 for name in ("validation_report", "verify_install")}
+    v = readiness.compute(make_snapshot(**collected), libraries=LIBS)
+    assert v["red_reasons"] == []
+    assert {"validation_failed", "install_not_ready"} <= set(v["unobserved"])
+
+
 def test_wrong_integration_identity_is_not_ingested(evidence):
     evidence["stage"]["run_url"] = "https://example.test/runs/19"
     assert run(evidence)["action"] == "artifact-unavailable"
