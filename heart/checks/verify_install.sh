@@ -19,6 +19,8 @@
 #   F  Colab gate: a venv holding Google's Colab package set, the injected
 #      setup cell verbatim (--no-deps bootstrap + workspace clone), an audit
 #      of every import/declared dependency the bootstrap left unmet, then a cell
+#   G  pip install pyautoreduce + import (standalone, no other PyAuto library);
+#      an extra that does not resolve is a WARN, never a failure
 #
 # Each check creates its own throwaway venv / conda env and reports
 # PASS / FAIL / SKIP. A failed check never aborts the suite. Cleanup runs at
@@ -72,13 +74,15 @@ Checks:
       verbatim (--no-deps bootstrap + workspace clone), then audit every
       third-party import and declared dependency the bootstrap left unmet
       before running a real notebook cell
+  G   pip install pyautoreduce installs and imports without any other PyAuto
+      library; each of its extras must resolve, or the row is a WARN
 
 Default: run all checks.
 
 Options:
-  --version VERSION   Pin a specific PyPI version (applies to A, B, C, D).
+  --version VERSION   Pin a specific PyPI version (applies to A, B, C, D, G).
   --testpypi          Install from test.pypi.org with PyPI as a fallback for
-                      non-PyAuto deps (applies to A, B, C, D, E). Use this for a
+                      non-PyAuto deps (applies to A, B, C, D, E, G). Use this for a
                       pre-release rehearsal against a TestPyPI dry-run upload.
   --find-links DIR    Prefer wheel artifacts in DIR while retaining the selected
                       index for third-party dependencies. Evidence is labelled
@@ -159,7 +163,7 @@ while [ $# -gt 0 ]; do
             REPORT_JSON="$2"
             shift 2
             ;;
-        A|B|C|D|E|F|all)
+        A|B|C|D|E|F|G|all)
             REQUESTED_CHECKS+=("$1")
             shift
             ;;
@@ -221,11 +225,11 @@ if [ ${#REQUESTED_CHECKS[@]} -eq 0 ]; then
     REQUESTED_CHECKS=(all)
 fi
 
-# Expand "all" into A B C D E.
+# Expand "all" into every check.
 SELECTED=()
 for c in "${REQUESTED_CHECKS[@]}"; do
     if [ "$c" = "all" ]; then
-        SELECTED=(A B C D E F)
+        SELECTED=(A B C D E F G)
         break
     fi
     SELECTED+=("$c")
@@ -1159,6 +1163,80 @@ PYEOF
     fi
 }
 
+# ----- check G: the standalone reduction library -----
+#
+# It imports no other PyAuto library, so checks A-F never touch it. The base
+# install gates. The extras (drizzlepac, starred, ...) are upstream telescope
+# software: one that stops resolving is a WARN, so it cannot block a release of
+# the lens stack. The extras are read from the installed metadata, so a new one
+# is covered without an edit here.
+
+check_g() {
+    echo
+    local package="pyautoreduce"
+    local pin=""
+    [ -n "$TARGET_VERSION" ] && pin="==$TARGET_VERSION"
+    echo "=== Check G: pip install $package$pin + each extra ==="
+
+    local venv="/tmp/autolens_verify_G_$TS"
+    ARTEFACTS+=("$venv")
+
+    step "creating venv with python3 at $venv"
+    if ! make_venv "$venv" python3; then
+        RESULTS+=("G|FAIL|could not create venv with python3")
+        return
+    fi
+    local py="$venv/bin/python"
+    "$py" -m pip install --upgrade pip > /dev/null 2>&1
+
+    step "pip install $package$pin"
+    "$py" -m pip install "${PIP_INDEX_ARGS[@]}" "$package$pin" |& tee /tmp/G_pip.log
+    local pip_rc=${PIPESTATUS[0]}
+
+    # The import must be the reduction library, not the unrelated PyPI project
+    # that shares its import name, and must need none of the other libraries.
+    step "import autoreduce"
+    local import_rc=0
+    (cd "$venv" && "$py" - <<'PYEOF'
+import importlib.util
+import sys
+from importlib.metadata import version
+
+import autoreduce
+
+assert autoreduce.__version__ == version("pyautoreduce"), autoreduce.__version__
+assert autoreduce.maturity(), "the maturity record is missing from the wheel"
+for name in ("autofit", "autoarray", "autogalaxy", "autolens"):
+    assert importlib.util.find_spec(name) is None, f"{name} was pulled in"
+print("import OK:", autoreduce.__version__, "python", sys.version.split()[0])
+PYEOF
+    ) |& tee /tmp/G_import.log
+    import_rc=${PIPESTATUS[0]}
+
+    if [ "$pip_rc" -ne 0 ] || [ "$import_rc" -ne 0 ]; then
+        RESULTS+=("G|FAIL|$package$pin pip rc=$pip_rc import rc=$import_rc")
+        tail_log "Check G pip output" "$(cat /tmp/G_pip.log 2>/dev/null)"
+        tail_log "Check G import output" "$(cat /tmp/G_import.log 2>/dev/null)"
+        return
+    fi
+
+    local extras unresolved="" extra
+    extras=$("$py" -c 'from importlib.metadata import metadata
+print(*(e for e in metadata("pyautoreduce").get_all("Provides-Extra") or [] if e not in ("test", "dev")))')
+    for extra in $extras; do
+        step "resolve $package[$extra]$pin"
+        if ! timeout 300 "$py" -m pip install --dry-run "${PIP_INDEX_ARGS[@]}" \
+                "$package[$extra]$pin" > /tmp/G_extra.log 2>&1; then
+            unresolved+="${unresolved:+, }$extra"
+            tail_log "Check G extra '$extra' output" "$(cat /tmp/G_extra.log 2>/dev/null)"
+        fi
+    done
+    if [ -n "$unresolved" ]; then
+        RESULTS+=("G|WARN|$package extras that do not resolve: $unresolved")
+    fi
+    RESULTS+=("G|PASS|$package$pin installs + imports alone (extras checked: ${extras:-none})")
+}
+
 # ----- runner -----
 
 START_TS=$(date +%H:%M:%S)
@@ -1172,6 +1250,7 @@ for letter in "${SELECTED[@]}"; do
         D) check_d ;;
         E) check_e ;;
         F) check_f ;;
+        G) check_g ;;
         *) echo "verify_install: unknown check '$letter'" >&2 ;;
     esac
 done
@@ -1186,7 +1265,8 @@ printf '%-5s  %-6s  %s\n' "-----" "------" "------"
 
 n_fail=0
 n_skip=0
-# WARN is advisory and deliberately NOT counted in n_fail: check F's
+# WARN is advisory and deliberately NOT counted in n_fail. Check G's extras are
+# upstream telescope software, which must not hold up the lens stack; check F's
 # released-bootstrap facet reports what a reader gets today, and a broken
 # release is not evidence against shipping the candidate that fixes it
 # (human decision, 2026-09-17). Only FAIL moves `ready`.

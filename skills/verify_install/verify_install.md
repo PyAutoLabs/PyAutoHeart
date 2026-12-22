@@ -19,6 +19,7 @@ about cleanup if they ran with `--keep`.
 | D | `pip install "autolens[optional]"` resolves cleanly and imports. |
 | E | `pip install autolens==2026.2.26.4` (a yanked release the docs reference) still installs on `python3.12` by explicit pin. |
 | F | The **Colab gate**. A `python3.12` venv (Colab's interpreter) is seeded from Google's own Colab package manifest (`googlecolab/backend-info`'s `pip-freeze.txt`): the with-deps closure of the PyAuto stack is resolved but **not** installed, and only the part of it Colab also ships is installed, at Colab's pinned versions. The injected setup cell then runs verbatim on top (`pip install autonerves --no-deps` → `setup_colab.setup("autolens")` → `--no-deps` bootstrap → workspace clone at the release tag), and the gate audits what that bootstrap left: it walks every declared requirement of the five installed libraries, AST-scans **every** `import` in their source at any depth, and imports each third-party module for real. An unguarded import of a module Colab will not have is **FAIL**; so is a headline `af.Emcee()` / `af.DynestyStatic()` / `af.Nautilus()` / `af.LBFGS()` that cannot be constructed, and a declared dependency that is both absent on Colab and actually imported. Version conflicts, guarded imports and never-imported gaps are reported as WARNs. A real notebook cell (`al.Imaging.from_fits` on the bundled `dataset/imaging/cosmos_web_ring`) runs last. SKIPs while the installed `autonerves` predates the `setup_colab` registry. |
+| G | `pip install pyautoreduce` installs and imports in a venv that holds no other PyAuto library, and its version and maturity record are right. Each extra (`hst`, `keck`, `psf`, `starred`, `frames`) must also resolve; one that does not is a **WARN**, because it depends on upstream telescope software and must not block a release of the lens stack. |
 
 Check B requires `python3.11`, `python3.12`, and `python3.13`; Checks E and F
 require `python3.12`. A missing required interpreter is **FAIL**. Optional host
@@ -92,7 +93,7 @@ with PyAutoHands on PATH.)
 pyauto-heart verify_install                       # run all checks (default)
 pyauto-heart verify_install A                     # run a single check
 pyauto-heart verify_install A C E                 # run a subset
-pyauto-heart verify_install --version 2026.4.5.2  # pin a specific version (applies to A/B/C/D)
+pyauto-heart verify_install --version 2026.4.5.2  # pin a specific version (applies to A/B/C/D/G)
 pyauto-heart verify_install --testpypi            # TestPyPI rehearsal; PyPI fallback for third-party deps
 pyauto-heart verify_install B --version 9999.0.0.dev0 --find-links dist/
                                                     # local-wheel development evidence

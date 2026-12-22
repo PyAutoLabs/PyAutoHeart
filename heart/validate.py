@@ -759,7 +759,7 @@ def to_stage_report(
     it can be ingested by ``run``/``ingest`` unmodified. Pure — no I/O.
 
     ``force_fail`` lets the caller fold a result Build's aggregate step knows
-    nothing about (e.g. ``verify_install`` A-F against the same wheels) into the
+    nothing about (e.g. ``verify_install`` A-G against the same wheels) into the
     stage's pass/fail axis without inventing a second stage.
 
     ``verify_install`` carries that same sidecar through as *evidence* rather

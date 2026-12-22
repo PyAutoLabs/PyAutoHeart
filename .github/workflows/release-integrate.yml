@@ -1,7 +1,7 @@
 name: Release Integrate
 
 # The RELEASE-REHEARSAL channel (Stage 3): the workspace script matrix against
-# the rehearsed TestPyPI wheels at release fidelity, plus verify_install A-F
+# the rehearsed TestPyPI wheels at release fidelity, plus verify_install A-G
 # and the `{"stage": "integrate", ...}` report `pyauto-heart validate --ingest`
 # understands. Thin entry over the shared body (workspace-validation.yml,
 # workflow_call-only); there is deliberately NO mode input — this channel IS
