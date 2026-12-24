@@ -114,7 +114,7 @@ jobs:
       - name: Install (deps + package from source, [optional] extras)
         run: |
           pip install --upgrade pip setuptools wheel
-          pip install pytest coverage pytest-cov
+          pip install pytest coverage pytest-cov pytest-xdist
           for r in ${{ steps.map.outputs.deps }} ${{ steps.map.outputs.repo }}; do
             pip install "./$r[${{ steps.map.outputs.extras }}]"
           done
@@ -356,6 +356,12 @@ jobs:
           # out is this one line, or an epoch bump to drop the fat caches.
           JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS: "0"
           NUMBA_CACHE_DIR: ${{ github.workspace }}/.numba_cache
+          # Measure coverage through Python 3.12's sys.monitoring, not the C
+          # trace function, which is called for every line and call of JAX's own
+          # Python while it traces. Same lines reported; measured 2026-12-23 on
+          # 155 autogalaxy JAX tests, warm: 66s with no coverage, 99s with the
+          # C tracer, 72s with this.
+          COVERAGE_CORE: sysmon
           # The repo the cli_noise.json rows are keyed by.
           CLI_NOISE_REPO: ${{ steps.map.outputs.repo }}
         run: |
@@ -374,14 +380,23 @@ jobs:
           else
             echo "::warning::CLI-noise plugin not fetched; running pytest without -p pytest_cli_noise"
           fi
+          # Four workers on the four-core runner, a whole file per worker so
+          # module fixtures and in-process JAX compiles are still shared. Opt-in
+          # per package: a suite joins once it is known to pass this way
+          # (autofit does not yet: its tests share test_autofit/output/).
+          XDIST_ARGS=""
+          case "${{ inputs.package }}" in
+            autogalaxy|autolens) XDIST_ARGS="-n logical --dist loadfile" ;;
+          esac
           pushd "${{ steps.map.outputs.repo }}"
           # --junitxml is pytest's BUILT-IN machine-readable per-test record:
           # one <testcase> per test with `time` = setup+call+teardown. That is
           # why not `--durations`, which is a console tail of the slowest N that
           # has to be scraped out of a log that expires with the run.
-          # $NOISE_ARGS is unquoted on purpose: empty, it adds no argument.
+          # $NOISE_ARGS and $XDIST_ARGS are unquoted on purpose: empty, they
+          # add no argument.
           pytest --cov ${{ inputs.package }} --cov-report xml:coverage.xml \
-                 --junitxml=test-results/junit.xml $NOISE_ARGS
+                 --junitxml=test-results/junit.xml $NOISE_ARGS $XDIST_ARGS
 
       - name: Record cache state (rides the unit-timings artifact)
         # This file is the unit of measurement for the whole cache story: every
