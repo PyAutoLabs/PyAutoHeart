@@ -48,11 +48,17 @@ One JSON object per line, from `ci_timing.json`'s `gates`:
 ```json
 {"date":"2026-09-05","ts":"2026-09-05T05:03:00+00:00",
  "gates":{"RepoA/Gate One":{"p50_s":553.0,"pr_median_s":601.0,"max_s":912.0,
-                            "queue_median_s":12.0,"runs":14}}}
+                            "queue_median_s":12.0,"runs":14,
+                            "cohort":"2:9f0c2d41ab37"}}}
 ```
 
 * The key is `<repo>/<workflow>`, exactly the gate key the board uses.
-* `p50_s` is the gate's `median_s` — the median over **success** runs — and
+* `cohort` identifies the set of jobs the timed runs executed. A baseline is
+  drawn only from lines with the same `cohort`. Lines from before job coverage
+  was read have no `cohort`: their p50 may mix full runs with runs whose work
+  was skipped, so they stay in the record and are never compared against.
+* `p50_s` is the gate's `median_s` — the median over **success** runs that
+  executed the full job set — and
   `runs` is `runs_counted`, the coverage behind it. Coverage travels beside
   time, always: a gate that got faster by running less must not read as a gate
   that got faster.

@@ -7,12 +7,15 @@ in `config/repos.yaml`, which is the declared surface, never in test data.
 from __future__ import annotations
 
 import datetime
+import itertools
 import json
 
 from heart.checks import ci_timing as ct
 
 REPO = "RepoA"
 ACTIONS = "https://github.invalid/OwnerX/RepoA/actions"
+COHORT = "2:aaaaaaaaaaaa"      # one job set: these days are like for like
+_IDS = itertools.count(1)
 
 
 def _run(
@@ -29,11 +32,16 @@ def _run(
 ):
     """A run in the REST /actions/runs shape."""
     return {
-        "name": workflow, "display_title": "some commit subject",
+        "id": next(_IDS), "name": workflow, "display_title": "some commit subject",
         "conclusion": conclusion, "status": status, "event": event,
         "head_branch": branch, "created_at": created, "run_started_at": started,
         "updated_at": updated, "html_url": url,
     }
+
+
+def _full(payload):
+    """Job evidence saying every run of ``payload`` executed the same work."""
+    return {str(r["id"]): [("test", "success")] for r in payload["workflow_runs"]}
 
 
 def _cfg(tmp_path, extra: str = "") -> str:
@@ -72,7 +80,7 @@ def test_reattempted_run_does_not_distort_the_median(tmp_path):
              updated="2026-08-20T09:10:00Z", url="https://github.invalid/run/2"),
     ]}
     side = ct.build_sidecar(REPO, "libraries", "OwnerX", payload, "T",
-                            config_path=_cfg(tmp_path))
+                            config_path=_cfg(tmp_path), run_jobs=_full(payload))
     wf = side["workflows"]["Gate One"]
     assert wf["median_s"] == 600.0
     assert wf["max_s"] == 600.0          # never the multi-day created_at figure
@@ -85,17 +93,17 @@ def test_an_updated_at_rewritten_months_later_is_not_a_duration(tmp_path):
                    event="pull_request", url="https://github.invalid/run/2")
     assert ct.duration_s(ct.normalize_runs([touched])[0]) is None
 
-    side = ct.build_sidecar(REPO, "libraries", "OwnerX",
-                            {"workflow_runs": [_run(), touched, touched]}, "T",
-                            config_path=_cfg(tmp_path))
+    payload = {"workflow_runs": [_run(), touched, touched]}
+    side = ct.build_sidecar(REPO, "libraries", "OwnerX", payload, "T",
+                            config_path=_cfg(tmp_path), run_jobs=_full(payload))
     gate = side["workflows"]["Gate One"]
     assert (gate["median_s"], gate["max_s"], gate["runs_counted"]) == (600.0, 600.0, 1)
     assert gate["pr_median_s"] is None
 
     # Every run in the window touched: the gate is unmeasured, never slowed.
-    side = ct.build_sidecar(REPO, "libraries", "OwnerX",
-                            {"workflow_runs": [touched]}, "T",
-                            config_path=_cfg(tmp_path))
+    payload = {"workflow_runs": [touched]}
+    side = ct.build_sidecar(REPO, "libraries", "OwnerX", payload, "T",
+                            config_path=_cfg(tmp_path), run_jobs=_full(payload))
     history = [{"date": "2026-12-22", "gates": {"RepoA/Gate One": {"p50_s": 190.0}}}]
     gate = ct.aggregate([side], {}, "2026-12-23", "T", record_history=history)["gates"][0]
     assert gate["median_s"] is None and gate["state"] != "warn"
@@ -122,7 +130,7 @@ def test_medians_are_success_only_and_split_by_event(tmp_path):
         _run("Gate One", "failure", updated="2026-08-20T09:00:30Z"),
     ]}
     side = ct.build_sidecar(REPO, "libraries", "OwnerX", payload, "T",
-                            config_path=_cfg(tmp_path))
+                            config_path=_cfg(tmp_path), run_jobs=_full(payload))
     wf = side["workflows"]["Gate One"]
     assert wf["median_s"] == 600.0          # 300, 600, 900
     assert wf["pr_median_s"] == 600.0       # 300, 900
@@ -147,7 +155,7 @@ def test_queue_median_recorded(tmp_path):
              updated="2026-08-20T09:10:00Z"),
     ]}
     side = ct.build_sidecar(REPO, "libraries", "OwnerX", payload, "T",
-                            config_path=_cfg(tmp_path))
+                            config_path=_cfg(tmp_path), run_jobs=_full(payload))
     assert side["workflows"]["Gate One"]["queue_median_s"] == 60.0
 
 
@@ -360,7 +368,7 @@ def _sidecar(median, workflow="Gate One", repo="RepoA"):
             "median_s": median, "pr_median_s": median, "queue_median_s": 5.0,
             "max_s": median, "runs_counted": 6, "window_from": "2026-08-17T00:00:00Z",
             "conclusions": {"success": 6, "failure": 0, "cancelled": 0, "timed_out": 0},
-            "superseded": 0, "actions_url": ACTIONS,
+            "superseded": 0, "cohort": COHORT, "actions_url": ACTIONS,
         }},
         "events": [],
     }
@@ -371,7 +379,7 @@ def _prev(history):
 
 
 def _hist(date, p50, key="RepoA/Gate One", runs=6):
-    return {"date": date, "gates": {key: {"p50_s": p50, "runs": runs}}}
+    return {"date": date, "gates": {key: {"p50_s": p50, "runs": runs, "cohort": COHORT}}}
 
 
 def test_drift_needs_ratio_and_absolute_delta():
@@ -451,7 +459,8 @@ def test_missing_or_corrupt_prev_board_means_no_history():
         roll = ct.aggregate([_sidecar(600.0)], prev, "2026-08-24", "T",
                             ct.DEFAULT_CI_TIMING_THRESHOLDS)
         assert [e["date"] for e in roll["history"]] == ["2026-08-24"]
-        assert roll["gates"][0]["state"] == "ok"     # no baseline → never a warn
+        # no baseline → never a warn, and never a green either
+        assert roll["gates"][0]["state"] == "unknown"
 
 
 def test_history_baseline_ignores_todays_entry():
@@ -536,12 +545,15 @@ def test_main_writes_sidecar_then_aggregates(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("NO_COLOR", "1")
     per_repo = tmp_path / "per-repo"
     per_repo.mkdir()
-    payload = json.dumps({"workflow_runs": [
-        _run("Tests", "success", updated="2026-08-20T09:10:00Z"),
-    ]})
+    run = _run("Tests", "success", updated="2026-08-20T09:10:00Z")
+    payload = json.dumps({"workflow_runs": [run]})
+    jobs = tmp_path / "jobs.jsonl"
+    jobs.write_text(json.dumps({"run_id": str(run["id"]), "total": 1, "jobs": [
+        {"name": "unittest / unittest (3.12)", "conclusion": "success"}]}) + "\n")
     monkeypatch.setattr("sys.stdin", __import__("io").StringIO(payload))
     rc = ct.main(["--name", "LibA", "--group", "libraries", "--owner", "OwnerX",
-                  "--ts", "T", "--out", str(per_repo / "LibA.ci_timing.json")])
+                  "--ts", "T", "--run-jobs", str(jobs),
+                  "--out", str(per_repo / "LibA.ci_timing.json")])
     assert rc == 0
     side = json.loads((per_repo / "LibA.ci_timing.json").read_text())
     # Uses the real config/repos.yaml: libraries gate on "Tests".
@@ -593,13 +605,13 @@ def test_main_treats_unparseable_stdin_as_fetch_error(tmp_path, monkeypatch, cap
 
 def _record_history(p50):
     return [{"date": "2026-08-23", "gates": {f"{REPO}/Gate One":
-                                             {"p50_s": p50, "runs": 9}}}]
+                                             {"p50_s": p50, "runs": 9, "cohort": COHORT}}}]
 
 
 def _prev_board_history(p50):
     return {"performance": {"history": [
         {"date": "2026-08-23", "gates": {f"{REPO}/Gate One":
-                                         {"p50_s": p50, "runs": 9}}},
+                                         {"p50_s": p50, "runs": 9, "cohort": COHORT}}},
     ]}}
 
 
@@ -610,7 +622,7 @@ def _one_gate_sidecar(median_s):
         "workflows": {"Gate One": {
             "median_s": median_s, "pr_median_s": None, "queue_median_s": None,
             "max_s": median_s, "runs_counted": 5, "window_from": "",
-            "conclusions": {"success": 5}, "superseded": 0,
+            "conclusions": {"success": 5}, "superseded": 0, "cohort": COHORT,
             "actions_url": ACTIONS,
         }},
         "events": [],
@@ -647,7 +659,7 @@ def test_the_rolled_forward_history_keeps_its_shape_whichever_source_was_used():
                         record_history=_record_history(300.0))
     assert [h["date"] for h in roll["history"]] == ["2026-08-23", "2026-08-24"]
     assert roll["history"][-1]["gates"][f"{REPO}/Gate One"] == {
-        "p50_s": 900.0, "runs": 5,
+        "p50_s": 900.0, "runs": 5, "cohort": COHORT,
     }
 
 
@@ -693,7 +705,8 @@ def test_main_aggregate_compares_only_inside_the_current_epoch(tmp_path,
     # median baseline would be 450s and this run would read as a 2x regression.
     (record / "gates.jsonl").write_text("".join(
         json.dumps({"date": date,
-                    "gates": {f"{REPO}/Gate One": {"p50_s": p50, "runs": 9}}}) + "\n"
+                    "gates": {f"{REPO}/Gate One": {"p50_s": p50, "runs": 9,
+                                                  "cohort": COHORT}}}) + "\n"
         for date, p50 in (("2026-09-03", 100.0), ("2026-09-05", 800.0))))
 
     out = tmp_path / "ci_timing.json"
@@ -870,7 +883,7 @@ def test_aggregate_gates_carry_a_stable_id_and_a_budget_record():
                               "measured_s": 900.0, "last_measured_at": "2026-11-28",
                               "since": "2026-11-28"}
     assert quick["budget"]["state"] == "within"
-    assert slow["state"] == "ok"  # the drift state is untouched
+    assert slow["state"] == "unknown"  # the drift state is untouched: no history yet
     assert roll["budgets"] == bud
 
 
@@ -880,3 +893,140 @@ def test_aggregate_gate_in_the_band_keeps_the_previous_boards_state():
     (gate,) = ct.aggregate([_sidecar(450.0)], prev, "2026-11-28", "T")["gates"]
     assert gate["budget"]["state"] == "over_budget"
     assert gate["budget"]["since"] == "2026-11-20"
+
+
+# --- job coverage: only runs that executed the same jobs are compared ---------
+
+SUPPORT_CFG = "performance:\n  support_jobs:\n    'Gate One': [classify]\n"
+CLASSIFY = ("call / classify", "success")
+LEG_A, LEG_B = ("call / work (3.12)", "success"), ("call / work (3.13)", "success")
+FULL = [CLASSIFY, LEG_A, LEG_B]
+SKIPPED = [CLASSIFY, ("call / work", "skipped")]
+PARTIAL = [CLASSIFY, LEG_A, ("call / work (3.13)", "skipped")]
+
+
+def _window(tmp_path, *timed):
+    """The Gate One entry for ``(seconds, jobs or None)`` runs, newest first."""
+    start = datetime.datetime(2026, 8, 20, tzinfo=datetime.timezone.utc)
+    runs, jobs = [], {}
+    for i, (seconds, names) in enumerate(timed):
+        began = start - datetime.timedelta(hours=i)
+        ended = began + datetime.timedelta(seconds=seconds)
+        run = _run(created=began.isoformat(), started=began.isoformat(),
+                   updated=ended.isoformat())
+        runs.append(run)
+        if names is not None:
+            jobs[str(run["id"])] = names
+    return ct.build_sidecar(REPO, "libraries", "OwnerX", {"workflow_runs": runs}, "T",
+                            config_path=_cfg(tmp_path, SUPPORT_CFG), run_jobs=jobs)
+
+
+def _judge(side, history=()):
+    (gate,) = ct.aggregate([side], {}, "2026-08-24", "T",
+                           ct.DEFAULT_CI_TIMING_THRESHOLDS,
+                           record_history=list(history))["gates"]
+    return gate
+
+
+def _day(date, side, p50=None):
+    """The history line a day that measured ``side`` would have left."""
+    entry = side["workflows"]["Gate One"]
+    return {"date": date, "gates": {f"{REPO}/Gate One": {
+        "p50_s": p50 or entry["median_s"], "runs": 9, "cohort": entry["cohort"]}}}
+
+
+def test_the_observed_mix_is_timed_on_its_nine_full_runs(tmp_path):
+    full = [(s, FULL) for s in (300, 304, 314, 323, 324, 332, 351, 501, 606)]
+    skipped = [(s, SKIPPED) for s in (38, 43, 43, 50, 59, 105)]
+    mixed = [r for pair in itertools.zip_longest(full, skipped) for r in pair if r]
+    side = _window(tmp_path, *mixed)
+    entry = side["workflows"]["Gate One"]
+    assert entry["median_s"] == 324.0 and entry["runs_counted"] == 9
+    assert entry["coverage"] == {"full": 9, "partial": 0, "skipped": 6, "unknown": 0}
+    assert entry["conclusions"]["success"] == 15            # the raw mix stays visible
+    # a baseline from before coverage was read is not comparable, at any value
+    old = {"date": "2026-08-23", "gates": {f"{REPO}/Gate One": {"p50_s": 63.0, "runs": 17}}}
+    gate = _judge(side, [old])
+    assert gate["state"] == "unknown" and gate["ratio"] is None
+    assert "no recorded day with the same job coverage" in gate["reason"]
+    # ...and it neither shifts nor resets the comparable days beside it
+    gate = _judge(side, [old, _day("2026-08-22", side, 320.0)])
+    assert gate["baseline_s"] == 320.0 and gate["state"] == "ok" and "reason" not in gate
+
+
+def test_an_all_skipped_window_is_insufficient_evidence(tmp_path):
+    history = [_day("2026-08-23", _window(tmp_path, (300, FULL)))]
+    side = _window(tmp_path, (40, SKIPPED), (50, SKIPPED))
+    entry = side["workflows"]["Gate One"]
+    assert entry["median_s"] is None and entry["cohort"] == ""
+    gate = _judge(side, history)
+    assert gate["state"] == "unknown"
+    assert "(2 skipped)" in gate["reason"]
+
+
+def test_missing_job_evidence_is_unknown_and_never_timed(tmp_path):
+    side = _window(tmp_path, (300, None), (310, None))
+    assert side["workflows"]["Gate One"]["median_s"] is None
+    assert _judge(side)["state"] == "unknown"
+    # one unread run beside read ones only leaves the sample
+    entry = _window(tmp_path, (9000, None), (300, FULL))["workflows"]["Gate One"]
+    assert entry["median_s"] == 300.0
+    assert entry["coverage"] == {"full": 1, "partial": 0, "skipped": 0, "unknown": 1}
+
+
+def test_a_partial_matrix_is_not_pooled_with_full_runs(tmp_path):
+    entry = _window(tmp_path, (150, PARTIAL), (300, FULL), (160, [CLASSIFY, LEG_A]),
+                    (310, FULL))["workflows"]["Gate One"]
+    assert entry["median_s"] == 305.0
+    assert entry["coverage"] == {"full": 2, "partial": 2, "skipped": 0, "unknown": 0}
+
+
+def test_a_changed_matrix_starts_a_new_comparison(tmp_path):
+    before = _window(tmp_path, (300, FULL))
+    after = _window(tmp_path, (900, [CLASSIFY, LEG_A]), (300, FULL))
+    assert after["workflows"]["Gate One"]["median_s"] == 900.0   # the gate as it is now
+    assert _judge(after, [_day("2026-08-23", before)])["state"] == "unknown"
+
+
+def test_a_job_switched_off_for_the_repo_is_not_missing_work(tmp_path):
+    jobs = [LEG_A, ("call / extra", "skipped")]
+    entry = _window(tmp_path, (300, jobs), (320, jobs))["workflows"]["Gate One"]
+    assert entry["coverage"]["full"] == 2 and entry["median_s"] == 310.0
+
+
+def test_a_true_slowdown_of_full_runs_still_warns(tmp_path):
+    history = [_day("2026-08-23", _window(tmp_path, (300, FULL)))]
+    slow = _window(tmp_path, (700, FULL), (40, SKIPPED), (720, FULL))
+    gate = _judge(slow, history)
+    assert (gate["state"], gate["baseline_s"], gate["median_s"]) == ("warn", 300.0, 710.0)
+    assert "300s → 710s" in gate["prompt"]
+    # equivalent work inside the thresholds stays ok
+    assert _judge(_window(tmp_path, (400, FULL)), history)["state"] == "ok"
+
+
+def test_only_complete_job_lists_are_evidence():
+    page = {"run_id": "1", "total": 2, "jobs": [{"name": "a", "conclusion": "success"}]}
+    second = {**page, "jobs": [{"name": "b", "conclusion": "skipped"}]}
+    lines = [json.dumps(page), json.dumps(second),                       # two pages
+             json.dumps({**page, "run_id": "2"}),                        # a page missing
+             json.dumps({"run_id": "3", "total": 1,
+                         "jobs": [{"name": "a", "conclusion": None}]}),  # not concluded
+             json.dumps({"run_id": "4", "total": 0, "jobs": []}), "not json"]
+    assert ct.parse_run_jobs("\n".join(lines)) == {
+        "1": [("a", "success"), ("b", "skipped")]}
+
+
+def test_the_board_never_shows_unknown_coverage_as_green(tmp_path):
+    from heart import dashboard, monitoring
+
+    rollup = ct.aggregate([_window(tmp_path, (40, SKIPPED))], {}, "2026-08-24",
+                          "2026-08-24T05:00:00+00:00")
+    sections = []
+    block = dashboard._performance_sections({"ci_timing": rollup}, sections)
+    (section,) = sections
+    assert section.state == dashboard.INFO
+    assert "1 without comparable evidence" in section.summary
+    assert "insufficient evidence" in section.timing_html
+    assert block["gates"][0]["state"] == "unknown"
+    assert monitoring.status(block["gates"][0]["state"]) == "grey"
+    assert monitoring.status(section.state) == "grey"

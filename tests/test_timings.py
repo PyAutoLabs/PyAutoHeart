@@ -717,6 +717,19 @@ def _dated_gates(date, p50):
             "gates": {"RepoA/Gate One": {"p50_s": p50, "runs": 5}}}
 
 
+def test_the_cohort_travels_through_the_record_to_the_baseline(tmp_path):
+    rollup = _ci_rollup()
+    rollup["gates"][0]["cohort"] = "2:abc"
+    line = timings.gates_line_from_rollup(rollup, "2026-09-04", TS)
+    path = tmp_path / "gates.jsonl"
+    timings.append_gates(path, line)
+    history = timings.gates_history(path, 30)
+    key = "RepoA/Gate One"
+    assert history[0]["gates"][key]["cohort"] == "2:abc"
+    assert ci_timing.history_baseline(history, key, TODAY, "2:abc") == 600.0
+    assert ci_timing.history_baseline(history, key, TODAY, "1:def") is None
+
+
 def test_gates_history_drops_the_lines_before_the_boundary(tmp_path):
     path = tmp_path / "gates.jsonl"
     for line in (_dated_gates("2026-09-03", 100.0),

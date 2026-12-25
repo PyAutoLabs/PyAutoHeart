@@ -59,7 +59,11 @@ Deliberate choices, each one a recorded lesson:
     {"date": "2026-09-05", "ts": "2026-09-05T05:03:00+00:00",
      "gates": {"RepoA/Gate One": {"p50_s": 553.0, "pr_median_s": 601.0,
                                   "max_s": 912.0, "queue_median_s": 12.0,
-                                  "runs": 14}}}
+                                  "runs": 14, "cohort": "2:9f0c2d41ab37"}}}
+
+``cohort`` identifies the job set the timed runs executed (``ci_timing``'s
+``classify_coverage``). Lines from before it was read have none, and are never
+a baseline for a line that has one.
 
 ``scripts/<repo>.jsonl`` line::
 
@@ -356,6 +360,7 @@ def gates_line_from_rollup(
                 "max_s": _as_float(gate.get("max_s")),
                 "queue_median_s": _as_float(gate.get("queue_median_s")),
                 "runs": _as_int(gate.get("runs_counted")),
+                **({"cohort": str(gate["cohort"])} if gate.get("cohort") else {}),
             }
     if not gates:
         return None
@@ -383,7 +388,7 @@ def gates_history(
 ) -> list[dict[str, Any]]:
     """The last ``cap`` gates lines, oldest first, in the *history* shape.
 
-    ``{"date", "gates": {key: {"p50_s", "runs"}}}`` — exactly what
+    ``{"date", "gates": {key: {"p50_s", "runs"[, "cohort"]}}}`` — exactly what
     ``ci_timing.history_baseline`` and ``dashboard._gate_spark`` read. The extra
     per-gate figures the record keeps (PR median, max, queue) are deliberately
     dropped from this view: the baseline and the sparkline are about the p50,
@@ -405,7 +410,8 @@ def gates_history(
             continue
         view = {
             str(key): {"p50_s": _as_float(row.get("p50_s")),
-                       "runs": _as_int(row.get("runs"))}
+                       "runs": _as_int(row.get("runs")),
+                       **({"cohort": str(row["cohort"])} if row.get("cohort") else {})}
             for key, row in gates.items()
             if isinstance(row, dict) and _as_float(row.get("p50_s")) is not None
         }

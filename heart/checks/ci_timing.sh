@@ -28,6 +28,13 @@
 # closure ("abandoned", benign) from a kill. Its failure degrades to the
 # superseded-only classification, never to an error or a fetch_error.
 #
+# A green run is not proof that its work ran: a gate whose diff classifier skips
+# the matrix also concludes `success`. So the job lists of a BOUNDED number of
+# each gate's newest successful runs are read too (one GET per run; the ids come
+# from `--list-coverage-runs`), and only runs that executed the full job set are
+# timed. A list that cannot be read is simply absent, which the Python step
+# reads as unknown coverage: insufficient evidence, never a full run.
+#
 # Observer boundary: everything written lives under $HEART_STATE_DIR. A repo
 # whose runs fetch fails records the reason and NO workflows — "we could not
 # ask" must never render as "all quiet".
@@ -48,6 +55,24 @@ _ci_timing_closed_prs() {
   tmp="$(mktemp)"
   if gh api "repos/$owner_name/$_CI_TIMING_CLOSED_PRS_PATH" \
       --jq "$_CI_TIMING_CLOSED_PRS_JQ" >"$tmp" 2>/dev/null && [[ -s "$tmp" ]]; then
+    printf '%s' "$tmp"
+  else
+    rm -f "$tmp"
+  fi
+}
+
+# Print the path of a tempfile holding the job lists of the runs named on stdin
+# (one JSON object per page), or nothing when none could be read.
+_ci_timing_run_jobs() {
+  local owner_name="$1" tmp id page
+  tmp="$(mktemp)"
+  while read -r id; do
+    [[ -z "$id" ]] && continue
+    page="$(gh api --paginate "repos/$owner_name/actions/runs/$id/jobs?per_page=100" \
+      --jq "{run_id: \"$id\", total: .total_count, jobs: [.jobs[] | {name, conclusion}]}" \
+      2>/dev/null </dev/null)" && printf '%s\n' "$page" >>"$tmp"
+  done
+  if [[ -s "$tmp" ]]; then
     printf '%s' "$tmp"
   else
     rm -f "$tmp"
@@ -75,15 +100,22 @@ time_one_repo_ci() {
   fi
   rm -f "$err"
 
-  local closed_prs=""
-  [[ -z "$fetch_error" ]] && closed_prs="$(_ci_timing_closed_prs "$owner_name")"
+  local closed_prs="" run_jobs=""
+  if [[ -z "$fetch_error" ]]; then
+    closed_prs="$(_ci_timing_closed_prs "$owner_name")"
+    run_jobs="$(printf '%s' "$runs" | PYTHONPATH="$HEART_HOME" \
+      python3 -m heart.checks.ci_timing --list-coverage-runs \
+      --name "$name" --group "$group" | _ci_timing_run_jobs "$owner_name")"
+  fi
 
   printf '%s' "$runs" | PYTHONPATH="$HEART_HOME" python3 -m heart.checks.ci_timing \
     --name "$name" --group "$group" --owner "$owner" --ts "$ts" \
     --fetch-error "$fetch_error" --closed-prs "$closed_prs" \
+    --run-jobs "$run_jobs" \
     --out "$HEART_PER_REPO_DIR/$name.ci_timing.json"
   rc=$?
   [[ -n "$closed_prs" ]] && rm -f "$closed_prs"
+  [[ -n "$run_jobs" ]] && rm -f "$run_jobs"
   return $rc
 }
 

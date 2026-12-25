@@ -141,6 +141,15 @@ performance:
       workflow: "Workspace Smoke"
     - repo: PyAutoBrain
       workflow: "Nightly Release"
+  # Jobs that are NOT the work a workflow is timed for: diff classifiers and
+  # housekeeping, per workflow display name, by job name without the caller
+  # prefix or matrix suffix. ci_timing times only runs that executed the rest
+  # (a run where only these ran is "skipped", not a fast gate). An unlisted job
+  # counts as work.
+  support_jobs:
+    "Smoke Tests": [changes]
+    "Tests": ["Refresh the Heart feed"]
+    "Workspace Smoke": [gate]
 
 # Version-skew policy: workspace pin vs installed library. Iterated directly
 # by heart/checks/version_skew.py — independent of polling (includes unpolled
