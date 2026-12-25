@@ -80,6 +80,28 @@ def test_a_warning_and_an_auto_log_record_are_recorded(pytester, monkeypatch):
     assert log["count"] == 1
 
 
+def test_xdist_workers_hand_their_rows_to_one_file(pytester, monkeypatch):
+    """The same suite, serial and on two workers, records the same rows. Two
+    files under `--dist loadfile` put the same log row in both workers."""
+    pytest.importorskip("xdist")
+    monkeypatch.setenv("CLI_NOISE_REPO", "LibRepo")
+    monkeypatch.setenv("PYTHONPATH", str(HEART.parent))
+    pytester.makepyfile(test_one=SUITE, test_two=SUITE)
+
+    def rows(*args):
+        result = pytester.runpytest_subprocess(
+            "-p", "no:cacheprovider", "-p", PLUGIN, *args)
+        result.assert_outcomes(passed=4, failed=2, warnings=4)
+        data = _noise(pytester)
+        assert "error" not in data
+        return {r["key"]: (r["kind"], r["count"], r["origin"]) for r in data["records"]}
+
+    serial = rows()
+    assert sorted(v[:2] for v in serial.values()) == [
+        ("log", 2), ("warning", 2), ("warning", 2)]
+    assert rows("-n", "2", "--dist", "loadfile") == serial
+
+
 def test_an_ignored_warning_is_never_recorded(pytester):
     pytester.makeini("""
         [pytest]

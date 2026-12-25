@@ -712,6 +712,27 @@
       ]
     },
     {
+      "id": "reduce-assistant",
+      "name": "autoreduce_assistant",
+      "links": [
+        {
+          "label": "Source",
+          "url": "https://github.com/PyAutoLabs/autoreduce_assistant"
+        }
+      ],
+      "repo": "autoreduce_assistant",
+      "github": "PyAutoLabs/autoreduce_assistant",
+      "projects": [
+        {
+          "id": "reduce",
+          "name": "PyAutoReduce"
+        }
+      ],
+      "relations": [
+        "assistants"
+      ]
+    },
+    {
       "id": "cti",
       "name": "PyAutoCTI",
       "links": [

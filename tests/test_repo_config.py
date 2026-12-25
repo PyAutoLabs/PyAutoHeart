@@ -49,15 +49,16 @@ def test_thresholds_have_expected_fields(config):
     assert thresholds["script_timing"]["baseline_window"] >= 3
 
 
-def test_30_repos_polled(config):
+def test_31_repos_polled(config):
     """Sanity check the polled count — bumps need a deliberate update.
     (25 since the CTI resurrection added PyAutoCTI + autocti_workspace +
     autocti_workspace_test to the polled registry; 26 since the Eyes organ
     joined the organism group, PyAutoMind#437; 27 since the Pulse organ
     joined it, PyAutoMind#463; 28 since Ears, PyAutoBrain#455; 29 since Insight, PyAutoInsight#1;
-    30 since PyAutoReduce joined the release train, PyAutoHands#358.)"""
+    30 since PyAutoReduce joined the release train, PyAutoHands#358; 31 since its
+    workspace did, PyAutoReduce#159.)"""
     total = sum(len(v) for v in config["repos"].values())
-    assert total == 30, f"expected 30 polled repos, got {total}"
+    assert total == 31, f"expected 31 polled repos, got {total}"
 
 
 def test_cti_is_a_release_gate_library(config):
@@ -78,6 +79,19 @@ def test_reduce_is_a_release_gate_library(config):
 
     assert "PyAutoReduce" in readiness.load_release_gate_names()
     assert "PyAutoReduce" not in config.get("excluded", [])
+
+
+def test_standalone_workspaces_are_polled_but_never_gate_a_release(config):
+    """The reduction workspace has no notebooks and no Navigator Check, so it
+    must not sit in a group that requires one (PyAutoReduce#159)."""
+    from heart import readiness
+
+    group = "workspaces_standalone"
+    names = [r["name"] for r in config["repos"][group]]
+    assert names
+    assert group not in config["required_workflows"]
+    assert group not in readiness.GATED_WORKSPACE_GROUPS
+    assert not set(names) & set(config["excluded"])
 
 
 def _all_names(config):

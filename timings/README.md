@@ -30,11 +30,16 @@ timings/gates.jsonl          # one line per UTC date
 timings/scripts/<repo>.jsonl # one line per (python leg, run id)  — smoke scripts
 timings/unit/<repo>.jsonl    # one line per (python leg, run id)  — unit tests + import
 timings/noise/<repo>.jsonl   # one line per run whose noise changed — CLI noise (M7c)
+timings/verdicts.jsonl       # one line per verdict change, and at least one a day (#417)
 ```
 
 `gates.jsonl`, `timings/scripts/`, `timings/unit/` and `timings/noise/` are created by the first
 run that has something to record; an empty file is not a record, so they are not
 committed ahead of the data.
+
+`verdicts.jsonl` is not a timing. It is the history of the published verdict,
+kept here because this job is already the one writer of a committed record. Its
+schema and rules are in [`heart/verdict_history.py`](../heart/verdict_history.py).
 
 ### `gates.jsonl` — one line per date
 

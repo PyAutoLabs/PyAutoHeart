@@ -253,6 +253,18 @@ def test_the_suite_runs_under_both_cache_dirs_and_is_otherwise_untouched():
     assert "--junitxml=test-results/junit.xml" in step["run"]
 
 
+def test_only_the_suites_known_to_pass_in_parallel_run_in_parallel():
+    """autofit's tests share an output folder, so xdist is a list, not a default."""
+    run = _step(_steps("unittest"), "Run tests")["run"]
+    assert 'autogalaxy|autolens) XDIST_ARGS="-n logical --dist loadfile" ;;' in run
+    assert run.count("XDIST_ARGS=") == 2     # the empty default and that one case
+    assert "pytest-xdist" in _step(_steps("unittest"), INSTALL_STEP)["run"]
+
+
+def test_coverage_uses_sys_monitoring():
+    assert _step(_steps("unittest"), "Run tests")["env"]["COVERAGE_CORE"] == "sysmon"
+
+
 def test_the_suite_persists_every_compile_it_makes():
     """Same knob as the smoke leg (PyAutoHeart#221): JAX and autonerves only
     persist an executable that took over a second to compile, and a unit suite

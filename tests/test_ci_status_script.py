@@ -10,6 +10,7 @@ the network or a real `gh`.
 
 import subprocess
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -114,11 +115,17 @@ def test_empty_when_ls_remote_prints_nothing(bin_dir):
 
 def test_stalled_ls_remote_is_bounded(bin_dir):
     """A hung fallback is capped by `timeout`, so it cannot eat the tick budget."""
-    write_stub(bin_dir, "git", "sleep 30\n")
+    # Only ls-remote stalls: sourcing the script runs a `git rev-parse` of its own.
+    write_stub(bin_dir, "git", '[[ "$1" == ls-remote ]] && sleep 30\nexit 0\n')
 
+    start = time.monotonic()
     result = call_ci_head_sha(bin_dir, env={"HEART_LS_REMOTE_TIMEOUT": "1"})
+    elapsed = time.monotonic() - start
 
     assert result.stdout == ""
+    # The sha is empty with or without the cap, so the time is what shows it: at
+    # least the 1s cap (ls-remote was reached), and well short of the 30s stall.
+    assert 1 <= elapsed < 15
 
 
 def test_fallback_skipped_when_no_timeout_binary(bin_dir):

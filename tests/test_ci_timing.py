@@ -86,6 +86,34 @@ def test_reattempted_run_does_not_distort_the_median(tmp_path):
     assert wf["max_s"] == 600.0          # never the multi-day created_at figure
 
 
+def test_an_updated_at_rewritten_months_later_is_not_a_duration(tmp_path):
+    """GitHub touches `updated_at` on runs ~3.5 months after they complete.
+    Those runs must not enter the median, the PR median or the max."""
+    touched = _run(started="2026-09-08T02:00:03Z", updated="2026-12-23T06:33:23Z",
+                   event="pull_request", url="https://github.invalid/run/2")
+    assert ct.duration_s(ct.normalize_runs([touched])[0]) is None
+
+    payload = {"workflow_runs": [_run(), touched, touched]}
+    side = ct.build_sidecar(REPO, "libraries", "OwnerX", payload, "T",
+                            config_path=_cfg(tmp_path), run_jobs=_full(payload))
+    gate = side["workflows"]["Gate One"]
+    assert (gate["median_s"], gate["max_s"], gate["runs_counted"]) == (600.0, 600.0, 1)
+    assert gate["pr_median_s"] is None
+
+    # Every run in the window touched: the gate is unmeasured, never slowed.
+    payload = {"workflow_runs": [touched]}
+    side = ct.build_sidecar(REPO, "libraries", "OwnerX", payload, "T",
+                            config_path=_cfg(tmp_path), run_jobs=_full(payload))
+    history = [{"date": "2026-12-22", "gates": {"RepoA/Gate One": {"p50_s": 190.0}}}]
+    gate = ct.aggregate([side], {}, "2026-12-23", "T", record_history=history)["gates"][0]
+    assert gate["median_s"] is None and gate["state"] != "warn"
+
+
+def test_a_long_release_run_is_still_timed():
+    run = _run(started="2026-08-20T09:00:00Z", updated="2026-08-20T16:00:00Z")
+    assert ct.duration_s(ct.normalize_runs([run])[0]) == 7 * 3600.0
+
+
 def test_run_without_run_started_at_is_skipped():
     assert ct.duration_s({"run_started_at": "", "updated_at": "2026-08-20T09:10:00Z"}) is None
 

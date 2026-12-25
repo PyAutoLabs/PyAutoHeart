@@ -1851,3 +1851,23 @@ def test_panel_refresh_never_substitutes_verdict_evidence_date(monkeypatch):
     snap.pop("ts")
     dashboard.render(snap, make_verdict(), fmt="html", now=FRESH_NOW)
     assert calls[-1]["refreshed_at"] is None
+
+
+def test_the_page_links_once_to_what_maintenance_did_and_nothing_else_changes():
+    """A pointer to the Brain's Homeostasis page beside the checks. It is HTML
+    only: the verdict, the score and every machine surface never mention it."""
+    import copy
+    import json
+    snap, verdict = _failing_snapshot(), make_verdict("red", 45)
+    before = copy.deepcopy((snap, verdict))
+    out = dashboard.render(snap, verdict, fmt="html", now=FRESH_NOW)
+    base = dashboard.PAGES_URL.rsplit("/", 2)[0]
+    assert out.count(f'href="{base}/PyAutoBrain/homeostasis/"') == 1
+    # Above the first folded section, so it is seen without opening anything.
+    link = out.index('<p class="maintenance-link">')
+    assert link < out.index('<details class="board-section">') < out.index("Observed checks</h2>")
+    assert (snap, verdict) == before
+    for fmt in ("json", "md", "term"):
+        other = dashboard.render(snap, verdict, fmt=fmt, now=FRESH_NOW)
+        assert "homeostasis" not in (other if isinstance(other, str)
+                                     else json.dumps(other)).lower()

@@ -29,6 +29,56 @@ first; read this only when changing Heart's own code.
    the bash equivalent (`heart_write_json` in `_common.sh`). Concurrent
    ticks must not corrupt `state.json`.
 
+## Reason ids and the verdict history
+
+Every readiness verdict carries `reasons_detail`: one record per entry of
+`reasons`, in the same order. It is additive. The verdict, score, penalties and
+every older field are computed and worded as before.
+
+| Field | Meaning |
+|---|---|
+| `id` | The gate key plus a stable subject, for example `ws_ci:autolens_workspace:Smoke Tests`. Two readings of one failure share it. It never contains a count, age, version, run number or the date of a reading. Unique within a verdict. |
+| `key`, `severity`, `repo`, `workflow`, `text` | What the reason is, and the sentence shown everywhere else. |
+| `run_url`, `evidence_ts`, `wheel_version` | Where the evidence came from. Empty when Heart does not know. |
+| `failure_signature` | For a failed release validation, a hash of which scripts failed. Empty when the report lists none. |
+
+An id names the reason, not its cause. `validation_failed:integrate` is the same
+id whichever script broke. The reverse also happens: an id that lists several
+things changes when the list does, so `validation_failed:install` becomes
+`validation_failed:install,integrate` when a second stage fails, and
+`install_not_ready:testpypi:B` becomes `...:B,F`. To follow one failure across
+such a change, compare `key` and, for a release validation, `failure_signature`.
+
+The verdict also carries `unobserved`: the RED ids Heart could not judge in this
+reading, because a run is in progress, a query failed or a report is missing. An
+entry covers every id that extends it, so `validation_failed` covers
+`validation_failed:integrate`. It is not a reason and moves no verdict or score.
+**A RED that disappears is over only if it is not in `unobserved`.** A new RED
+gate must say when it cannot judge, with `cannot_judge` in `compute`.
+
+File a new reason with `add` (or `add_stale`) inside `compute`, and name its
+subject there. Do not rebuild an id from the sentence.
+
+`timings/verdicts.jsonl` records when the verdict, the set of RED ids or a RED's
+evidence changed, plus at least one line per UTC day. A line's `pending` lists
+the REDs that were last seen RED and could not be judged since; one that clears
+or fails again is recorded as a change. `heart-health.yml` is its
+only writer, and `heart/verdict_history.py` holds the schema. A missing day means
+nothing was observed, not that Heart was healthy.
+
+`board.json` publishes `reasons_detail` with two more fields on each RED:
+`first_seen`, the start of its current run in that log, and `first_seen_exact`. A
+run ends only at a line that shows the RED healthy, so an unjudged or damaged
+line, or a missing day, does not restart it. Any of those makes
+`first_seen_exact` false, as does a RED that was already there on the log's first
+line. Even an exact start is only as fine as the log: the failure began at some
+point after the line before it, at most one UTC day earlier. `unobserved` is
+published beside it. No other render carries either.
+
+**This is cloud history.** The daily job has no working tree, so reasons only a
+dev box can observe (a library on a branch, with uncommitted changes, or behind
+origin) are not in the log and have an empty `first_seen`.
+
 ## Aggregated repository observations
 
 `heart.state.aggregate()` includes cached per-repository sidecars only for

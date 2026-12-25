@@ -26,6 +26,11 @@ the stack's autouse ``set_config_path`` fixture runs one during setup. One
 visible side effect: a test that counts ``logging.getLogger().handlers``
 sees one more handler than it would without the plugin.
 
+Under ``pytest-xdist`` only the controller writes the file. It already sees
+every warning (xdist forwards them), but log records exist only in the worker
+that emitted them, so each worker hands its log rows over in ``workeroutput``
+and the controller folds them in.
+
 Prints from passing tests are deliberately out of scope.
 """
 
@@ -59,6 +64,7 @@ OUT_ENV = "CLI_NOISE_OUT"
 FILENAME = "cli_noise.json"
 RAW_MAX = 500
 _PLUGIN_NAME = "cli_noise_recorder"
+_WORKER_KEY = "cli_noise"
 
 
 MAX_ERRORS = 20
@@ -211,7 +217,35 @@ class Recorder:
 
     @_safe
     def pytest_sessionfinish(self, session, exitstatus):
-        self.write()
+        output = getattr(self.config, "workeroutput", None)
+        if output is None:
+            self.write()
+            return
+        # An xdist worker: hand over the log rows, write nothing.
+        output[_WORKER_KEY] = json.dumps({
+            "records": [r for r in self.records.copy().values()
+                        if r["kind"] == "log"],
+            "errors": self.errors,
+            "n_errors": self.n_errors,
+        })
+
+    # optionalhook: the hook exists only when xdist is installed.
+    @pytest.hookimpl(optionalhook=True)
+    @_safe
+    def pytest_testnodedown(self, node, error):
+        raw = (getattr(node, "workeroutput", None) or {}).get(_WORKER_KEY)
+        if raw is None:  # the worker crashed before its session finished
+            _note(self, "no noise rows from an xdist worker: %r" % (error,))
+            return
+        handed = json.loads(raw)
+        for row in handed["records"]:
+            mine = self.records.get(row["key"])
+            if mine is None:
+                self.records[row["key"]] = row
+            else:
+                mine["count"] += row["count"]
+        self.errors = (self.errors + handed["errors"])[:MAX_ERRORS]
+        self.n_errors += handed["n_errors"]
 
     def payload(self):
         out = {

@@ -24,6 +24,10 @@ Deliberate choices, each one a recorded lesson:
   re-attempted run keeps its original ``created_at``, so the ``created_at``
   arithmetic reports multi-day durations for runs that took nine minutes. Runs
   with no ``run_started_at`` are skipped outright rather than guessed at.
+  ``updated_at`` is itself not trustworthy for old runs: about 3.5 months after
+  a run completes GitHub touches it again, so a run from September reads as
+  having ended in December. Anything over ``MAX_RUN_S`` is therefore no
+  duration at all, and that run is skipped too.
 * **No branch filter, no ``exclude_pull_requests``.** The contributor-facing
   number *is* the PR gate: what someone waits on before a merge. ``pull_request``
   runs are the point of the query, and are also medianed separately
@@ -151,6 +155,12 @@ COVERAGE_RUNS_PER_WORKFLOW = 12
 
 COVERAGE_CLASSES = ("full", "partial", "skipped", "unknown")
 
+# The longest elapsed time believed to be a run's own wall-clock. GitHub
+# rewrites ``updated_at`` on completed runs months later (observed 2026-12: runs
+# 106-140 days old), which reads as a multi-month duration. A hosted job is
+# killed at 6 h, so a day leaves room for the longest chained release run.
+MAX_RUN_S = 24 * 3600
+
 # Fallback when config/repos.yaml is unreadable; kept in sync with the YAML.
 DEFAULT_CI_TIMING_THRESHOLDS = {
     "yellow_factor": 1.5,
@@ -277,13 +287,18 @@ def duration_s(run: dict[str, Any]) -> float | None:
     NEVER ``created_at``: a re-attempted run keeps its original creation stamp,
     so that arithmetic reports multi-day durations for a nine-minute run (the
     trap the Hands release board already hit). No ``run_started_at`` → no
-    duration; the run is skipped rather than guessed at.
+    duration; the run is skipped rather than guessed at. Likewise an elapsed
+    time over ``MAX_RUN_S``: its ``updated_at`` was rewritten long after the run
+    ended, and the true end is not in this payload.
     """
     started = _parse_iso(run.get("run_started_at"))
     ended = _parse_iso(run.get("updated_at"))
     if started is None or ended is None:
         return None
-    return round(max(0.0, (ended - started).total_seconds()), 1)
+    elapsed = (ended - started).total_seconds()
+    if elapsed > MAX_RUN_S:
+        return None
+    return round(max(0.0, elapsed), 1)
 
 
 def queue_s(run: dict[str, Any]) -> float | None:
