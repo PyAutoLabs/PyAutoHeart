@@ -26,9 +26,9 @@ copy → paste, on a laptop or a phone.
 <!-- The line below is auto-updated by .github/workflows/heart-health.yml (everything -->
 <!-- between the heart:begin/heart:end markers is replaced with the rendered strip). -->
 <!-- heart:begin -->
-🔴 Monitoring 15/100 · release **RED** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
+🟡 Monitoring 30/100 · release **YELLOW** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
 
-**Blockers:** release validation FAILED (stage integrate)
+**Warnings:** workspace validation not passing (2 failed, cloud#51928834136: autolens_test scripts/imaging/rectangular_dspl.py, autolens_test scripts/imaging/rectangular_dspl_rtu.py)
 <!-- heart:end -->
 
 ## How PyAutoHeart works
