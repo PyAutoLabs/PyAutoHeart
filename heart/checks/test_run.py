@@ -97,7 +97,7 @@ def _verdict_from_run(r: dict[str, Any]) -> dict[str, Any]:
         "ready": ready,
         "ts": r.get("createdAt") or r.get("created_at"),
         "run_id": r.get("databaseId") or r.get("id"),
-        "url": r.get("url") or r.get("html_url"),
+        "url": r.get("html_url") or r.get("url"),
     }
 
 
@@ -114,7 +114,7 @@ def _agent_supplied_verdict() -> dict[str, Any] | None:
             "ready": data.get("ready"),
             "ts": data.get("ts") or data.get("createdAt"),
             "run_id": data.get("run_id") or data.get("databaseId") or data.get("id"),
-            "url": data.get("url") or data.get("html_url"),
+            "url": data.get("html_url") or data.get("url"),
         }
     if "conclusion" in data or "status" in data:
         return _verdict_from_run(data)

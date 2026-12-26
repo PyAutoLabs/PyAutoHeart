@@ -105,7 +105,9 @@ def test_rollup_advisory_group_reports_newest_run():
         "Build": {"conclusion": "success", "status": "completed", "created_at": "2026-06-01"},
         "Release": {"conclusion": "failure", "status": "completed", "created_at": "2026-06-29"},
     }
-    assert ci.rollup(workflows, [])["conclusion"] == "failure"
+    out = ci.rollup(workflows, [])
+    assert out["conclusion"] == "failure"
+    assert out["workflow"] == "Release", "a failure names the workflow which failed"
 
 
 def test_rollup_advisory_no_runs_is_empty():
@@ -188,6 +190,7 @@ def _rest_run(workflow, conclusion, status="completed", sha=HEAD,
         "name": workflow, "display_title": "some commit subject",
         "conclusion": conclusion, "status": status, "head_sha": sha,
         "head_branch": branch, "created_at": created, "event": event,
+        "url": "https://api.github.com/repos/x/y/actions/runs/1",
         "html_url": "u", "path": ".github/workflows/x.yml",
     }
 

@@ -361,3 +361,9 @@ def test_migration_blocked_by_a_stage_status_synonym():
             {"last_ingested_run_id": 7}, _run(run_id=7),
         )
         assert d["action"] == "cached", token
+
+
+def test_the_link_is_the_page_of_the_run_not_its_api_address():
+    api = "https://api.github.com/repos/x/y/actions/runs/7"
+    d = rr.decide(None, None, dict(_run(), url=api, html_url="https://github.com/x/y/actions/runs/7"))
+    assert d["url"] == "https://github.com/x/y/actions/runs/7"

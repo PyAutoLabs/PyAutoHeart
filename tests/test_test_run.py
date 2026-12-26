@@ -518,3 +518,11 @@ def test_main_caches_the_sha_record_per_run_id(monkeypatch, tmp_path):
     written = json.loads((state_dir / "test_run.json").read_text())
     assert written["sweep_skipped"] is True and written["passed"] == 9
     assert written["run_label"].startswith("cloud#30 (re-attested by #31")
+
+
+def test_the_link_is_the_page_of_the_run_not_its_api_address():
+    out = tr._verdict_from_run({
+        "id": 7, "status": "completed", "conclusion": "success",
+        "url": "https://api.github.com/repos/x/y/actions/runs/7",
+        "html_url": "https://github.com/x/y/actions/runs/7"})
+    assert out["url"] == "https://github.com/x/y/actions/runs/7"
