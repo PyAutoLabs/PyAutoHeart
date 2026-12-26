@@ -223,7 +223,7 @@ def normalize_runs(payload: Any, branch: str = "main") -> list[dict[str, Any]]:
                 "status": run.get("status") or "",
                 "headSha": run.get("headSha") or run.get("head_sha") or "",
                 "createdAt": run.get("createdAt") or run.get("created_at") or "",
-                "url": run.get("url") or run.get("html_url") or "",
+                "url": run.get("html_url") or run.get("url") or "",
                 "event": run.get("event") or "",
                 "headBranch": head_branch or "",
                 "id": str(run.get("databaseId") or run.get("id") or ""),
@@ -300,17 +300,16 @@ def rollup(workflows: dict[str, dict[str, Any]], required: list[str]) -> dict[st
     """
     if not required:
         # Advisory group: report the newest run across all workflows.
-        newest = max(
-            workflows.values(),
-            key=lambda e: e.get("created_at", ""),
-            default=None,
-        )
-        if newest is None:
+        if not workflows:
             return {"conclusion": "", "status": "", "workflow": ""}
+        name, newest = max(
+            workflows.items(), key=lambda item: item[1].get("created_at", "")
+        )
+        conclusion = newest.get("conclusion", "")
         return {
-            "conclusion": newest.get("conclusion", ""),
+            "conclusion": conclusion,
             "status": newest.get("status", ""),
-            "workflow": "",
+            "workflow": name if conclusion in FAILURE_CONCLUSIONS else "",
         }
 
     failing = [wf for wf in required

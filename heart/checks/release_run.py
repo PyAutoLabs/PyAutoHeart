@@ -139,7 +139,7 @@ def decide(
         "run_id": run_id,
         "conclusion": run_record.get("conclusion"),
         "created": run_record.get("createdAt") or run_record.get("created_at"),
-        "url": run_record.get("url") or run_record.get("html_url"),
+        "url": run_record.get("html_url") or run_record.get("url"),
     }
     if run_record.get("status") != "completed":
         return {**out, "action": "in-progress"}
