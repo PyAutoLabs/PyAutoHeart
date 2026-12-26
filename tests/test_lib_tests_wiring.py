@@ -86,6 +86,17 @@ def test_the_import_timing_step_runs_before_the_suite_and_cannot_red_the_gate():
     assert "test-results" in step["run"]
 
 
+def test_the_suite_installs_the_test_extra():
+    """Without [test], autogalaxy's colossus cross-checks were skipped on every
+    run: `importorskip` makes a missing test-only package look like a pass."""
+    run = _step(_steps("unittest"), "Map package")["run"]
+    assert "extras=optional,test\n" in run
+    # autoreduce declares no [optional].
+    assert '"autoreduce" ]; then extras=test; fi' in run
+    install = _step(_steps("unittest"), INSTALL_STEP)["run"]
+    assert '"./$r[${{ steps.map.outputs.extras }}]"' in install
+
+
 def test_the_suite_writes_pytest_s_own_junit_record():
     """--junitxml is the built-in per-test record; --durations is a console
     tail that has to be scraped out of a log that expires with the run."""

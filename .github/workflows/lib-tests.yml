@@ -72,9 +72,11 @@ jobs:
             autoreduce) repo=PyAutoReduce; deps="" ;;
             *) echo "::error::unknown package '${{ inputs.package }}'"; exit 1 ;;
           esac
-          # autoreduce is standalone (never imports the PyAuto* stack) and names
-          # its test extra [test]; the five stack libraries use [optional].
-          extras=optional
+          # autoreduce is standalone (never imports the PyAuto* stack) and has
+          # only [test]. The stack libraries use [optional] and [test]: without
+          # [test], tests that need a test-only package (autogalaxy's colossus
+          # cross-checks) are skipped on every run and nothing says so.
+          extras=optional,test
           if [ "${{ inputs.package }}" = "autoreduce" ]; then extras=test; fi
           echo "repo=$repo" >> "$GITHUB_OUTPUT"
           echo "deps=$deps" >> "$GITHUB_OUTPUT"
@@ -111,7 +113,7 @@ jobs:
         if: ${{ inputs.package == 'autocti' }}
         uses: PyAutoLabs/PyAutoHeart/.github/actions/install-arcticpy@main
 
-      - name: Install (deps + package from source, [optional] extras)
+      - name: Install (deps + package from source, with extras)
         run: |
           pip install --upgrade pip setuptools wheel
           pip install pytest coverage pytest-cov pytest-xdist
