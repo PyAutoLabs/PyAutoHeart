@@ -28,7 +28,7 @@ copy → paste, on a laptop or a phone.
 <!-- heart:begin -->
 🔴 Monitoring 15/100 · release **RED** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
 
-**Blockers:** [PyAutoArray](https://github.com/PyAutoLabs/PyAutoArray): CI failure ([run](https://github.com/PyAutoLabs/PyAutoArray/actions/runs/52264712945)); release validation FAILED (stage integrate)
+**Blockers:** release validation FAILED (stage integrate)
 <!-- heart:end -->
 
 ## How PyAutoHeart works
