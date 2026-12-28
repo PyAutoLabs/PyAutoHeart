@@ -3,7 +3,8 @@
 #
 # For each polled repo whose required gate is the smoke suite, this lists the
 # repo's artifacts via `gh api`, asks `heart.checks.smoke_timings --plan` which
-# of them are the PR gate's `smoke-timings-<py>` legs, downloads and unzips
+# of them are the PR gate's `smoke-timings-<py>` legs (or the parts of a leg split
+# over several machines, `smoke-timings-<py>-shard1of3`), downloads and unzips
 # those, and hands the extracted directories to the per-repo Python call, which
 # parses the `smoke_timings/1` datasets inside and writes
 # $HEART_PER_REPO_DIR/<name>.smoke_timings.json. A second, aggregate pass folds

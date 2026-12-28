@@ -103,6 +103,7 @@ def test_smoke_reusable_publishes_both_skip_reasons_as_outputs():
         "docs_only": "${{ steps.diff.outputs.docs_only }}",
         "no_smoke_relevant_changes":
             "${{ steps.diff.outputs.no_smoke_relevant_changes }}",
+        "matrix": "${{ steps.matrix.outputs.matrix }}",
     }
 
 
@@ -118,14 +119,15 @@ def test_smoke_reusable_uploads_the_timing_dataset():
 
     PyAutoHands#264: the runner writes smoke_timings.json into its report dir,
     but a report dir dies with the runner unless something uploads it. The
-    artifact name carries the matrix python version so the two legs do not
-    collide.
+    artifact name carries the matrix python version, and the shard if the
+    workspace splits its list, so that no two legs collide.
     """
     smoke = _load("smoke-tests.yml")["jobs"]["smoke"]
     step = _step(smoke, "Upload the smoke report dir")
 
     assert step["uses"].startswith("actions/upload-artifact@v4")
-    assert step["with"]["name"] == "smoke-timings-${{ matrix.python-version }}"
+    assert step["with"]["name"] == (
+        "smoke-timings-${{ matrix.python-version }}${{ env.SHARD_SUFFIX }}")
     assert "test-results/" in step["with"]["path"]
     assert "smoke_timings.json" in step["with"]["path"]
 

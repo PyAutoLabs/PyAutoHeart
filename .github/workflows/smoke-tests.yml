@@ -66,6 +66,18 @@ name: Smoke Tests (reusable)
 # stay SOURCE installs from those clones — the wheels being cached are the
 # third-party ones underneath them (jax, numpy, scipy, matplotlib, astropy).
 #
+# SHARDS. A workspace whose list is too long for one machine splits it: the file
+# `.github/smoke_shards` holds the number of parts, for example `3`. Each python
+# leg then runs on that many machines (`smoke (3.12, 1of3)`), and the shared
+# runner in PyAutoHands runs its part of the list, named by SMOKE_SHARD. Without
+# the file nothing changes, not even a job name. It is a file and not an input
+# so that a workspace can add it before or after this workflow knows about it:
+# an input which the called workflow does not declare stops the whole run. Every
+# part has its own caches, because it runs its own scripts, and its own artifact,
+# which heart/checks/smoke_timings.py puts together again. Only the default
+# runner is split; another `runner` may not read SMOKE_SHARD, and would run
+# everything on every machine.
+#
 # That overhead is now DATA, not a thing to re-measure by hand: `setup_s` in
 # the sidecar is job start -> first script, stamped by the two `Mark ...` steps
 # below and differenced by the recorder. `null` when either mark is missing —
@@ -139,9 +151,36 @@ jobs:
     outputs:
       docs_only: ${{ steps.diff.outputs.docs_only }}
       no_smoke_relevant_changes: ${{ steps.diff.outputs.no_smoke_relevant_changes }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
       - name: Checkout workspace (shallow)
         uses: actions/checkout@v4
+      - name: Resolve the matrix
+        # An unusable shard count fails here: a guess could leave scripts out.
+        # Self-contained (no `${{ }}`) so tests/test_smoke_tests_wiring.py runs
+        # it verbatim.
+        id: matrix
+        env:
+          PYTHON_VERSIONS: ${{ inputs.python-versions }}
+          RUNNER: ${{ inputs.runner }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys
+          from pathlib import Path
+
+          matrix = {"python-version": json.loads(os.environ["PYTHON_VERSIONS"])}
+          path = Path(".github/smoke_shards")
+          if path.is_file() and os.environ["RUNNER"] == ".github/scripts/run_smoke.py":
+              text = path.read_text().strip()
+              if not re.fullmatch("[1-9]", text):
+                  sys.exit(f"::error file={path}::expected a number from 1 to 9, not {text!r}")
+              if int(text) > 1:
+                  matrix["shard"] = [f"{i + 1}of{text}" for i in range(int(text))]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as handle:
+              handle.write(f"matrix={json.dumps(matrix)}\n")
+          print(json.dumps(matrix))
+          PY
       - name: Classify the diff
         id: diff
         env:
@@ -231,10 +270,12 @@ jobs:
     # one edit instead of hand-editing each key and hoping none was missed.
     env:
       PYAUTO_CACHE_EPOCH: "1"
+      # "-shard1of3", or nothing: a part of every cache key and artifact name.
+      SHARD_SUFFIX: ${{ matrix.shard && format('-shard{0}', matrix.shard) || '' }}
     strategy:
       fail-fast: false
-      matrix:
-        python-version: ${{ fromJSON(inputs.python-versions) }}
+      # `python-version`, and `shard` only if the workspace splits its list.
+      matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
     steps:
       # The first half of `setup_s`: the wall clock at the top of the job,
       # before anything this workflow does. Differenced against the second mark
@@ -459,9 +500,9 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ github.workspace }}/.pyauto_jax_cache
-          key: pyauto-jax-${{ runner.os }}-py${{ matrix.python-version }}-jaxlib${{ steps.keys.outputs.jaxlib }}-e${{ env.PYAUTO_CACHE_EPOCH }}-${{ github.run_id }}
+          key: pyauto-jax-${{ runner.os }}-py${{ matrix.python-version }}${{ env.SHARD_SUFFIX }}-jaxlib${{ steps.keys.outputs.jaxlib }}-e${{ env.PYAUTO_CACHE_EPOCH }}-${{ github.run_id }}
           restore-keys: |
-            pyauto-jax-${{ runner.os }}-py${{ matrix.python-version }}-jaxlib${{ steps.keys.outputs.jaxlib }}-e${{ env.PYAUTO_CACHE_EPOCH }}-
+            pyauto-jax-${{ runner.os }}-py${{ matrix.python-version }}${{ env.SHARD_SUFFIX }}-jaxlib${{ steps.keys.outputs.jaxlib }}-e${{ env.PYAUTO_CACHE_EPOCH }}-
 
       - name: Restore simulated datasets
         # ONE fallback line and no broader one, deliberately: a different
@@ -480,9 +521,9 @@ jobs:
         continue-on-error: true
         with:
           path: workspace/dataset
-          key: pyauto-datasets-${{ runner.os }}-e${{ env.PYAUTO_CACHE_EPOCH }}-sim${{ steps.keys.outputs.sims }}-chain${{ steps.keys.outputs.chain }}-${{ github.run_id }}
+          key: pyauto-datasets-${{ runner.os }}${{ env.SHARD_SUFFIX }}-e${{ env.PYAUTO_CACHE_EPOCH }}-sim${{ steps.keys.outputs.sims }}-chain${{ steps.keys.outputs.chain }}-${{ github.run_id }}
           restore-keys: |
-            pyauto-datasets-${{ runner.os }}-e${{ env.PYAUTO_CACHE_EPOCH }}-sim${{ steps.keys.outputs.sims }}-chain${{ steps.keys.outputs.chain }}-
+            pyauto-datasets-${{ runner.os }}${{ env.SHARD_SUFFIX }}-e${{ env.PYAUTO_CACHE_EPOCH }}-sim${{ steps.keys.outputs.sims }}-chain${{ steps.keys.outputs.chain }}-
 
       - name: Restore the numba cache
         # Same accumulating pattern as the compile cache above, and the prefix
@@ -497,9 +538,9 @@ jobs:
         continue-on-error: true
         with:
           path: /tmp/numba_cache
-          key: pyauto-numba-${{ runner.os }}-py${{ steps.keys.outputs.pyfull }}-e${{ env.PYAUTO_CACHE_EPOCH }}-${{ github.run_id }}
+          key: pyauto-numba-${{ runner.os }}-py${{ steps.keys.outputs.pyfull }}${{ env.SHARD_SUFFIX }}-e${{ env.PYAUTO_CACHE_EPOCH }}-${{ github.run_id }}
           restore-keys: |
-            pyauto-numba-${{ runner.os }}-py${{ steps.keys.outputs.pyfull }}-e${{ env.PYAUTO_CACHE_EPOCH }}-
+            pyauto-numba-${{ runner.os }}-py${{ steps.keys.outputs.pyfull }}${{ env.SHARD_SUFFIX }}-e${{ env.PYAUTO_CACHE_EPOCH }}-
 
       - name: Measure the caches before the run
         # The "before" half of the sidecar: what a restore actually put on disk,
@@ -727,6 +768,9 @@ jobs:
           RUNNER: ${{ inputs.runner }}
           RUNNER_ARGS: ${{ inputs.runner-args }}
           SCRIPT_TIMEOUT: ${{ inputs.script-timeout }}
+          # Which part of the list to run ("1of3"); empty runs all of it. Read
+          # by PyAutoHands' run_python.py and run.py.
+          SMOKE_SHARD: ${{ matrix.shard }}
         run: |
           cd workspace
           # Exported only when the caller asked for a cap. Setting it
@@ -911,7 +955,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-timings-${{ matrix.python-version }}
+          name: smoke-timings-${{ matrix.python-version }}${{ env.SHARD_SUFFIX }}
           path: |
             workspace/test-results/
             workspace/**/smoke_timings.json
@@ -927,7 +971,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ github.workspace }}/.pyauto_jax_cache
-          key: pyauto-jax-${{ runner.os }}-py${{ matrix.python-version }}-jaxlib${{ steps.keys.outputs.jaxlib }}-e${{ env.PYAUTO_CACHE_EPOCH }}-${{ github.run_id }}
+          key: pyauto-jax-${{ runner.os }}-py${{ matrix.python-version }}${{ env.SHARD_SUFFIX }}-jaxlib${{ steps.keys.outputs.jaxlib }}-e${{ env.PYAUTO_CACHE_EPOCH }}-${{ github.run_id }}
 
       - name: Save the numba cache
         # Saved on a red run for the same reason as the compile cache: a numba
@@ -938,7 +982,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: /tmp/numba_cache
-          key: pyauto-numba-${{ runner.os }}-py${{ steps.keys.outputs.pyfull }}-e${{ env.PYAUTO_CACHE_EPOCH }}-${{ github.run_id }}
+          key: pyauto-numba-${{ runner.os }}-py${{ steps.keys.outputs.pyfull }}${{ env.SHARD_SUFFIX }}-e${{ env.PYAUTO_CACHE_EPOCH }}-${{ github.run_id }}
 
       - name: Save simulated datasets
         # ONLY on a green run, unlike the compile cache above: a simulator
@@ -950,7 +994,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: workspace/dataset
-          key: pyauto-datasets-${{ runner.os }}-e${{ env.PYAUTO_CACHE_EPOCH }}-sim${{ steps.keys.outputs.sims }}-chain${{ steps.keys.outputs.chain }}-${{ github.run_id }}
+          key: pyauto-datasets-${{ runner.os }}${{ env.SHARD_SUFFIX }}-e${{ env.PYAUTO_CACHE_EPOCH }}-sim${{ steps.keys.outputs.sims }}-chain${{ steps.keys.outputs.chain }}-${{ github.run_id }}
 
       - name: Slack notify on failure
         if: ${{ failure() }}
@@ -961,5 +1005,5 @@ jobs:
           channel-id: ${{ inputs.slack-channel-id }}
           payload: |
             {
-              "text": "${{ github.repository }}/${{ github.ref_name }} smoke tests (Python ${{ matrix.python-version }}) ${{ job.status }}\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+              "text": "${{ github.repository }}/${{ github.ref_name }} smoke tests (Python ${{ matrix.python-version }}${{ env.SHARD_SUFFIX }}) ${{ job.status }}\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             }
