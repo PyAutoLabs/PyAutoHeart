@@ -485,6 +485,15 @@ def test_ci_fragment_still_reports_real_pending():
     assert text == "CI in_progress"
 
 
+def test_ci_fragment_names_every_failing_workflow_of_an_advisory_repo():
+    ci = {"conclusion": "failure", "workflow": "Workspace Smoke", "required": [],
+          "workflows": {"Release Integrate": {"conclusion": "failure", "created_at": "1"},
+                        "Workspace Smoke": {"conclusion": "failure", "created_at": "2"},
+                        "Heart Health": {"conclusion": "success", "created_at": "3"}}}
+    assert dashboard._ci_fragment(ci)[1] == "CI ✗ Workspace Smoke, Release Integrate"
+    assert dashboard._ci_fragment({**ci, "required": ["Workspace Smoke"]})[1] == "CI ✗ Workspace Smoke"
+
+
 def test_ci_fragment_success_and_failure_unchanged():
     assert dashboard._ci_fragment({"conclusion": "success"})[1] == "CI ✓"
     assert "Smoke Tests" in dashboard._ci_fragment(

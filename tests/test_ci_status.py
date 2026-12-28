@@ -110,6 +110,31 @@ def test_rollup_advisory_group_reports_newest_run():
     assert out["workflow"] == "Release", "a failure names the workflow which failed"
 
 
+def test_rollup_advisory_later_green_does_not_hide_a_failed_workflow():
+    # PyAutoHeart, 28 December 2026: the smoke sweep and the release integration
+    # were red while the board refresh, newest of the three, was green.
+    workflows = {
+        "Release Integrate": {"conclusion": "failure", "status": "completed",
+                              "created_at": "2026-12-28T02:32:58Z"},
+        "Workspace Smoke": {"conclusion": "failure", "status": "completed",
+                            "created_at": "2026-12-28T10:59:03Z"},
+        "Heart Health": {"conclusion": "success", "status": "completed",
+                         "created_at": "2026-12-28T18:07:44Z"},
+    }
+    out = ci.rollup(workflows, [])
+    assert (out["conclusion"], out["workflow"]) == ("failure", "Workspace Smoke")
+    assert ci.failing_workflows(workflows) == ["Workspace Smoke", "Release Integrate"]
+
+
+def test_rollup_advisory_with_nothing_failing_reports_newest_run():
+    workflows = {
+        "Sweep": {"conclusion": "skipped", "status": "completed", "created_at": "2026-12-27"},
+        "Board": {"conclusion": "", "status": "in_progress", "created_at": "2026-12-28"},
+    }
+    out = ci.rollup(workflows, [])
+    assert out == {"conclusion": "", "status": "in_progress", "workflow": ""}
+
+
 def test_rollup_advisory_no_runs_is_empty():
     assert ci.rollup({}, [])["conclusion"] == ""
 

@@ -56,6 +56,7 @@ from typing import Any, Iterable, Sequence
 
 from heart import _workspace, validate, timing_display
 from heart.checks import mind_checkout_lag
+from heart.checks.ci_status import failing_workflows
 from heart.checks.test_run import counts_measured as tr_counts_measured
 from heart.heart_color import (
     c_bold, c_dim, c_fail, c_info, c_meta, c_ok, c_warn,
@@ -544,6 +545,10 @@ def _ci_fragment(ci: dict) -> tuple[str, str] | None:
         return OK, "CI ✓"
     if concl not in (None, ""):
         wf = ci.get("workflow")
+        # An advisory repo has no required workflows to choose between, so name
+        # every one that is failing, not only the newest.
+        if wf and not ci.get("required"):
+            wf = ", ".join(failing_workflows(ci.get("workflows") or {})) or wf
         return FAIL, (f"CI ✗ {wf}".rstrip() if wf else "CI ✗")
     if ci.get("status") in ("in_progress", "queued"):
         return WARN, f"CI {ci['status']}"
