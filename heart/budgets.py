@@ -12,6 +12,8 @@ timing row an absolute budget on top of that drift state:
 * **a stable id per row** (``row_id``) — the same key Heart already matches
   baselines on. It carries no run id and is never truncated, so the same test
   on the same leg has the same id every day.
+* **test files with their own limit** — ``unit_test_files`` gives a test file, or
+  a folder of them, another limit than ``unit_test_s``, with a ``reason``.
 * **hysteresis** — a row ENTERS ``over_budget`` above its budget and LEAVES it
   only below ``leave_factor`` × budget. In between it keeps the state the
   previously published board gave it (``prev_states_of``), so a row that
@@ -59,6 +61,28 @@ EXEMPT = "exempt"
 # the YAML.
 DEFAULT_BUDGETS: dict[str, Any] = {
     "unit_test_s": 5.0,
+    "unit_test_files": [
+        {"repo": "PyAutoLens", "path": "test_autolens/point/solver/certified/",
+         "limit_s": 10.0, "reason": "each test compiles a certified point solve"},
+        {"repo": "PyAutoLens", "path": "test_autolens/point/fit/test_fit_certified_flag.py",
+         "limit_s": 10.0, "reason": "each test compiles a certified point solve"},
+        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/abstract/test_cosmology.py",
+         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
+        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/abstract/test_mge_near_circular.py",
+         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
+        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/abstract/test_profile_stack.py",
+         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
+        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/dark/test_kaplinghat.py",
+         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
+        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/dark/test_m200_shapes.py",
+         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
+        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/dark/test_yang24.py",
+         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
+        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/sheets/test_mass_sheet_frame.py",
+         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
+        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/stellar/test_sersic.py",
+         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
+    ],
     "script_s": 60.0,
     "gate_s": 480.0,
     "import_s": 2.5,
@@ -74,6 +98,7 @@ DEFAULT_BUDGETS: dict[str, Any] = {
 
 _NUMERIC_KEYS = ("unit_test_s", "script_s", "gate_s", "import_s", "leave_factor")
 _EXEMPT_KEYS = {"id", "reason", "since"}
+_UNIT_FILE_KEYS = {"repo", "path", "limit_s", "reason"}
 ID_PREFIXES = ("unit:", "import:", "script:", "gate:")
 
 
@@ -108,6 +133,34 @@ def _number(key: str, value: Any) -> float | None:
     if value <= 0:
         raise BudgetConfigError(f"budgets.{key} must be positive, got {value!r}")
     return float(value)
+
+
+def _unit_test_files(entries: Any) -> list[dict[str, Any]]:
+    """The checked ``unit_test_files`` list: test files with their own limit."""
+    entries = entries or []
+    if not isinstance(entries, list):
+        raise BudgetConfigError("budgets.unit_test_files must be a list")
+    out: list[dict[str, Any]] = []
+    for i, item in enumerate(entries):
+        where = f"budgets.unit_test_files[{i}]"
+        if not isinstance(item, dict):
+            raise BudgetConfigError(f"{where} must be a mapping")
+        if set(item) != _UNIT_FILE_KEYS:
+            raise BudgetConfigError(
+                f"{where} must have exactly the keys {', '.join(sorted(_UNIT_FILE_KEYS))}")
+        for key in ("repo", "path", "reason"):
+            if not isinstance(item[key], str) or not item[key].strip():
+                raise BudgetConfigError(f"{where}.{key} must be a non-empty string")
+        if not item["path"].endswith((".py", "/")):
+            raise BudgetConfigError(
+                f"{where}.path {item['path']!r} must be one .py file, or a folder ending in /")
+        limit = _number(f"unit_test_files[{i}].limit_s", item["limit_s"])
+        if limit is None:
+            raise BudgetConfigError(f"{where}.limit_s must be a number")
+        if any((e["repo"], e["path"]) == (item["repo"], item["path"]) for e in out):
+            raise BudgetConfigError(f"{where} repeats {item['repo']} {item['path']}")
+        out.append({**item, "limit_s": limit})
+    return out
 
 
 def validate(block: Any) -> dict[str, Any]:
@@ -145,6 +198,8 @@ def validate(block: Any) -> dict[str, Any]:
             raise BudgetConfigError(
                 "budgets.release_execution must be a list of '<repo>/<workflow>' strings")
         out["release_execution"] = list(rel)
+    if "unit_test_files" in block:
+        out["unit_test_files"] = _unit_test_files(block["unit_test_files"])
     if "exempt" in block:
         exempt = block["exempt"] or []
         if not isinstance(exempt, list):
@@ -196,6 +251,31 @@ def row_id(kind: str, repo: str, name: str, python: str = "") -> str:
     if kind == "gate":
         return f"gate:{repo}/{name}"
     return f"{kind}:{repo}:{name}:{python}"
+
+
+def _covers(entry: dict[str, Any], rid: str) -> bool:
+    prefix = f"unit:{entry['repo']}:{entry['path']}"
+    return rid.startswith(prefix if prefix.endswith("/") else prefix + "::")
+
+
+def budget_s(rid: str, kind: str, budgets: dict[str, Any]) -> float | None:
+    """The limit of one row: its kind's, or that of its test file if it has one.
+
+    The longest matching path wins, so a file can differ from its folder. A kind
+    which is switched off stays off for every file.
+    """
+    budget = _as_float(budgets.get(KIND_KEYS.get(kind, "")))
+    if budget is None or kind != "unit":
+        return budget
+    own = [e for e in budgets.get("unit_test_files") or [] if _covers(e, rid)]
+    return max(own, key=lambda e: len(e["path"]))["limit_s"] if own else budget
+
+
+def unit_file_list(budgets: dict[str, Any],
+                   seen_ids: set[str] | None = None) -> list[dict[str, Any]]:
+    """The board's list of test files with their own limit, each with ``matched``."""
+    return [{**e, "matched": any(_covers(e, rid) for rid in seen_ids or ())}
+            for e in budgets.get("unit_test_files") or []]
 
 
 def exemptions(budgets: dict[str, Any]) -> dict[str, str]:
@@ -250,6 +330,7 @@ def prev_states_of(prev_board: Any) -> dict[str, dict[str, Any]]:
             out[str(item["id"])] = {
                 "state": OVER, "since": item.get("since"),
                 "absent_reads": item.get("absent_reads") or 0,
+                "budget_s": item.get("budget_s"),
                 "last_measured_at": item.get("last_measured_at"),
             }
     return out
@@ -335,7 +416,8 @@ def assess(
     * ``exempt`` — the id is a release-execution workflow or on the exempt list;
     * ``over_budget`` — ``measured_s > budget``;
     * in the band ``leave × budget <= measured_s <= budget`` the previous state
-      holds (``within`` when there is none);
+      holds (``within`` when there is none, or when it was judged against
+      another limit);
     * no measurement today: a previously ``over_budget`` row stays over with
       ``carried: true`` for up to ``absent_reads`` consecutive reads, then
       leaves; any other row is ``within``;
@@ -345,7 +427,7 @@ def assess(
     ``last_measured_at`` is ``measured_at`` (or ``today``) when measured, else
     the previous record's.
     """
-    budget = _as_float(budgets.get(KIND_KEYS.get(kind, "")))
+    budget = budget_s(rid, kind, budgets)
     if budget is None:
         return None
     leave = round(budget * float(budgets.get("leave_factor") or 1.0), 3)
@@ -369,7 +451,8 @@ def assess(
                 "last_measured_at": prev.get("last_measured_at")}
     record["last_measured_at"] = measured_at or today or None
     if leave <= measured <= budget:
-        state = prev_state or WITHIN
+        same_limit = prev.get("budget_s") in (None, budget)
+        state = (prev_state if same_limit else None) or WITHIN
     elif measured > budget:
         state = OVER
     else:

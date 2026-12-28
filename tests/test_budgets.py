@@ -54,12 +54,73 @@ def test_numeric_overrides_and_null_switches_a_kind_off(tmp_path):
     "budgets:\n  gate_s: fast\n",                                           # not a number
     "budgets:\n  leave_factor: 1.5\n",                                      # out of range
     "budgets:\n  release_execution: [Nightly Release]\n",                   # no repo/
+    "budgets:\n  unit_test_files: {repo: R}\n",                            # not a list
+    "budgets:\n  unit_test_files:\n    - {repo: R, path: t/a.py, limit_s: 10}\n",               # no reason
+    "budgets:\n  unit_test_files:\n    - {repo: R, path: t/a.py, limit_s: 10, reason: ''}\n",   # empty reason
+    "budgets:\n  unit_test_files:\n    - {repo: R, path: t/a, limit_s: 10, reason: x}\n",       # neither file nor folder
+    "budgets:\n  unit_test_files:\n    - {repo: R, path: t/a.py, limit_s: null, reason: x}\n",  # no limit
+    "budgets:\n  unit_test_files:\n    - {repo: R, path: t/, limit_s: 9, reason: x}\n"
+    "    - {repo: R, path: t/, limit_s: 10, reason: x}\n",                 # repeated
 ])
 def test_malformed_budgets_fail_loudly(tmp_path, body):
     cfg = tmp_path / "repos.yaml"
     cfg.write_text(body)
     with pytest.raises(budgets.BudgetConfigError):
         budgets.load_budgets(cfg)
+
+
+# --- test files with their own limit -------------------------------------------
+def _files():
+    return _bud(unit_test_files=[
+        {"repo": "R", "path": "t/jax/", "limit_s": 10, "reason": "compiles"},
+        {"repo": "R", "path": "t/jax/test_big.py", "limit_s": 20, "reason": "compiles more"},
+        {"repo": "R", "path": "t/test_one.py", "limit_s": 10, "reason": "compiles"},
+    ])
+
+
+@pytest.mark.parametrize("rid, limit", [
+    ("unit:R:t/jax/test_a.py::test_x[1-a:b]:3.12", 10.0),
+    ("unit:R:t/jax/deep/test_a.py::test_x:3.13", 10.0),
+    ("unit:R:t/jax/test_big.py::test_x:3.12", 20.0),     # the file, not its folder
+    ("unit:R:t/test_one.py::test_x:3.12", 10.0),
+    ("unit:R:t/test_one.pyx::test_x:3.12", 5.0),
+    ("unit:R:t/jaxish/test_a.py::test_x:3.12", 5.0),
+    ("unit:R2:t/jax/test_a.py::test_x:3.12", 5.0),
+])
+def test_a_test_file_can_have_its_own_limit(rid, limit):
+    bud = _files()
+    over = budgets.assess(rid, "unit", limit + 0.1, None, bud, TODAY)
+    assert over["state"] == "over_budget" and over["budget_s"] == limit
+    assert over["leave_s"] == limit * 0.8
+    assert budgets.assess(rid, "unit", limit, None, bud, TODAY)["state"] == "within"
+
+
+def test_own_limits_do_not_switch_a_disabled_kind_on():
+    bud = budgets.validate({"unit_test_s": None, "unit_test_files": _files()["unit_test_files"]})
+    assert budgets.assess("unit:R:t/test_one.py::x:3.12", "unit", 99.0, None, bud) is None
+
+
+def test_a_state_judged_against_another_limit_is_not_held():
+    """9 s was over a 5 s limit. It is within the new 10 s one, though above 8 s."""
+    rid = "unit:R:t/test_one.py::x:3.12"
+    old = budgets.assess(rid, "unit", 9.0, None, _bud(unit_test_files=[]), TODAY)
+    assert old["state"] == "over_budget"
+    assert budgets.assess(rid, "unit", 9.0, old, _files(), TOMORROW)["state"] == "within"
+
+    board = {"performance": {"over_budget": [
+        {"id": rid, "kind": "unit", "budget_s": 5.0, "since": TODAY}]}}
+    prev = budgets.prev_states_of(board)[rid]
+    assert budgets.assess(rid, "unit", 9.0, prev, _files(), TOMORROW)["state"] == "within"
+
+    # The same limit still holds the state in the band.
+    held = budgets.assess(rid, "unit", 11.0, None, _files(), TODAY)
+    assert budgets.assess(rid, "unit", 9.0, held, _files(), TOMORROW)["state"] == "over_budget"
+
+
+def test_own_limits_are_listed_with_whether_a_row_matched():
+    rows = {"unit:R:t/jax/test_a.py::x:3.12"}
+    assert [(e["path"], e["matched"]) for e in budgets.unit_file_list(_files(), rows)] == [
+        ("t/jax/", True), ("t/jax/test_big.py", False), ("t/test_one.py", False)]
 
 
 # --- ids ---------------------------------------------------------------------
