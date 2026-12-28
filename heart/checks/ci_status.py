@@ -284,6 +284,13 @@ def _wf_entry(run: dict[str, Any], head_sha: str) -> dict[str, Any]:
     }
 
 
+def failing_workflows(workflows: dict[str, dict[str, Any]]) -> list[str]:
+    """Workflows whose latest run failed, newest failure first."""
+    failing = [wf for wf, e in workflows.items()
+               if e.get("conclusion") in FAILURE_CONCLUSIONS]
+    return sorted(failing, key=lambda wf: workflows[wf].get("created_at", ""), reverse=True)
+
+
 def rollup(workflows: dict[str, dict[str, Any]], required: list[str]) -> dict[str, str]:
     """Roll required-workflow conclusions into one (conclusion, status, workflow).
 
@@ -295,21 +302,22 @@ def rollup(workflows: dict[str, dict[str, Any]], required: list[str]) -> dict[st
       conclusion ``""`` with status ``in_progress`` (an *unknown*, never a green).
 
     When ``required`` is empty (an advisory group) the caller passes the whole
-    latest-per-workflow set as ``workflows`` and we report the single newest
-    run's conclusion, preserving the old "latest run" dashboard signal.
+    latest-per-workflow set as ``workflows``. A workflow whose own latest run
+    failed is reported (the newest such one), whatever ran after it: an hourly
+    board refresh going green says nothing about a nightly sweep that is red.
+    With nothing failing we report the single newest run's conclusion. This is a
+    dashboard signal; no readiness gate reads an advisory group's rollup.
     """
     if not required:
-        # Advisory group: report the newest run across all workflows.
         if not workflows:
             return {"conclusion": "", "status": "", "workflow": ""}
-        name, newest = max(
-            workflows.items(), key=lambda item: item[1].get("created_at", "")
-        )
-        conclusion = newest.get("conclusion", "")
+        failing = failing_workflows(workflows)
+        name = failing[0] if failing else max(
+            workflows, key=lambda wf: workflows[wf].get("created_at", ""))
         return {
-            "conclusion": conclusion,
-            "status": newest.get("status", ""),
-            "workflow": name if conclusion in FAILURE_CONCLUSIONS else "",
+            "conclusion": workflows[name].get("conclusion", ""),
+            "status": workflows[name].get("status", ""),
+            "workflow": name if failing else "",
         }
 
     failing = [wf for wf in required

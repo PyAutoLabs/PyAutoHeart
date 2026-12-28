@@ -965,6 +965,64 @@ def test_the_board_fallback_carries_the_cache_state_through(tmp_path):
     assert roll["slowed"] == []
 
 
+# --- a leg split over several machines ---------------------------------------
+def _part(shard, *, shards=2, run_id=7, python="3.12", **kw):
+    return _artifact(f"smoke-timings-{python}-shard{shard}of{shards}",
+                     id_=run_id * 10 + shard, run_id=run_id, **kw)
+
+
+def _split_sidecar(tmp_path, *, error="", caches=()):
+    legs = []
+    for i, art in enumerate(smt.select_artifacts([_part(1), _part(2)])):
+        directory = _extracted(tmp_path, [_entry(f"imaging/{i}.py", seconds=10.0 + i)], sub=str(i))
+        if caches:
+            _with_cache(directory, **caches[i])
+        legs.append({"artifact": art, "dir": directory, "error": error if i else ""})
+    return smt.build_sidecar(REPO, "workspaces", OWNER, legs, "T")
+
+
+def test_a_split_leg_is_read_from_the_newest_run_with_every_part():
+    listing = [
+        _artifact(id_=1, run_id=5, created="2026-08-30T10:00:00Z"),   # before the split
+        _part(1, run_id=6), _part(2, run_id=6),
+        _part(1, run_id=7, created="2026-09-02T10:00:00Z"),           # still running
+        _artifact("smoke-timings-3.13", id_=2, run_id=6),
+    ]
+    assert [a["id"] for a in smt.select_artifacts(listing)] == [61, 62, 2]
+    assert smt.branch_notes(listing) == ["smoke-timings-3.12: run 7 not read, no part 2 of 2"]
+
+    listing.append(_part(2, run_id=7, created="2026-09-02T10:05:00Z"))
+    assert [a["id"] for a in smt.select_artifacts(listing)] == [71, 72, 2]
+    assert smt.branch_notes(listing) == []
+
+
+def test_a_workspace_may_stop_splitting_or_change_the_number_of_parts():
+    split = [_part(1), _part(2)]
+    whole = _artifact(id_=90, run_id=8, created="2026-09-02T10:00:00Z")
+    assert [a["id"] for a in smt.select_artifacts(split + [whole])] == [90]
+    three = [_part(i, shards=3, run_id=8, created="2026-09-02T10:00:00Z") for i in (1, 2, 3)]
+    assert [a["id"] for a in smt.select_artifacts(split + three)] == [81, 82, 83]
+
+
+def test_the_parts_become_one_leg(tmp_path):
+    (leg,) = _split_sidecar(tmp_path)["legs"]
+    assert leg["python"] == "3.12" and leg["run_id"] == 7 and leg["error"] == ""
+    assert [e["entry"] for e in leg["entries"]] == ["imaging/0.py", "imaging/1.py"]
+    assert leg["counts"]["timed"] == 2 and leg["total_s"] == 21.0
+
+
+def test_a_part_that_did_not_download_gives_an_error_and_no_half_leg(tmp_path):
+    (leg,) = _split_sidecar(tmp_path, error="HTTP 403")["legs"]
+    assert leg["error"] == "HTTP 403" and leg["entries"] == [] and leg["counts"]["timed"] == 0
+
+
+def test_a_cache_is_a_hit_only_if_every_part_restored_it(tmp_path):
+    (leg,) = _split_sidecar(tmp_path, caches=(
+        {"ds_hit": True, "setup_s": 80}, {"ds_hit": True, "jax_hit": False, "setup_s": 95}))["legs"]
+    assert leg["cache"]["jax"] == "miss" and leg["cache"]["datasets"] == "hit"
+    assert leg["cache"]["setup_s"] == 95
+
+
 # --- absolute budgets (heart/budgets.py, #378) --------------------------------
 def test_aggregate_rows_carry_a_stable_id_and_a_budget_record(tmp_path):
     legs = [{"artifact": _selected(), "dir": _extracted(tmp_path, [

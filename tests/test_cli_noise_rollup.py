@@ -146,6 +146,17 @@ def test_a_smoke_leg_with_cli_noise_joins_and_one_without_is_silent(tmp_path):
     assert roll["coverage"]["repos_missing"] == [] and roll["coverage"]["legs_missing"] == []
 
 
+def test_the_parts_of_a_split_leg_add_up_and_are_all_named_in_the_history(tmp_path):
+    legs = [{"artifact": dict(_art(20 + i, "3.12"), shard=i, shards=2, run_id=7),
+             "dir": _leg_dir(tmp_path, f"p{i}", [_record("slow script", module="<script>")]),
+             "error": ""} for i in (1, 2)]
+    side = cn.build_sidecar("ws_a", "workspaces", "OwnerX", "smoke", legs, TS)
+    entry = cn.aggregate([side], TS, expected=[])["repos"]["ws_a"]
+    assert entry["keys"][0]["by_leg"] == {"smoke/3.12": 2}
+    assert cn.history_line("ws_a", entry, "2026-06-01")["legs"] == [
+        "smoke/3.12-1of2", "smoke/3.12-2of2"]
+
+
 def test_main_writes_no_smoke_sidecar_when_no_leg_carries_the_file(tmp_path):
     listing = {"artifacts": [{"id": 5, "name": "smoke-timings-3.12", "expired": False,
                               "created_at": "2026-05-31T10:00:00Z",

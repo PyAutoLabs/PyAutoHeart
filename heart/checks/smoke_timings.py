@@ -41,6 +41,12 @@ Deliberate choices, each one a recorded lesson:
   or release leg must never stand in. A leg the listing shows only on other
   branches gives no row and a ``notes`` line (``no main run in the artifact
   window``) in the sidecar — visible, never silently absent.
+* **A split leg is one leg.** A workspace may split its gate over several
+  machines (``.github/smoke_shards``), which gives one artifact per part. A leg
+  is read only from a run which uploaded every part, and ``build_sidecar`` joins
+  the parts, so every consumer sees one leg per python version as before. A
+  newer run with a part missing (still running, or stopped before its first
+  report) is passed over with a ``notes`` line.
 * **``seconds: null`` is never zero.** The producer emits ``null`` for an entry
   that never ran (skipped, or listed-but-missing). Counting those as 0 s would
   put fabricated rows into a dataset whose whole purpose is timing, so a null
@@ -155,7 +161,11 @@ CONFIG_PATH = HEART_HOME / "config" / "repos.yaml"
 # The PR gate's per-python-version artifact, and ONLY that one. The weekly
 # sweep's `smoke-timings-{scripts,notebooks}-<project>-<directory>` names are a
 # different channel (different cadence, different matrix) and never match.
-ARTIFACT_RE = re.compile(r"^smoke-timings-(\d+\.\d+)$")
+# A workspace which splits its gate over several machines uploads one artifact
+# per part and leg, `smoke-timings-3.12-shard1of3`.
+ARTIFACT_RE = re.compile(
+    r"^smoke-timings-(\d+\.\d+)(?:-shard(?P<shard>\d+)of(?P<shards>\d+))?$"
+)
 
 TIMINGS_FILENAME = "smoke_timings.json"
 TIMINGS_SCHEMA = "smoke_timings/1"
@@ -286,8 +296,40 @@ def select_artifacts(
     python version — is identical for every per-leg timings artifact, so
     ``unit_timings`` passes its own ``unit-timings-<py>`` regex here rather than
     growing a second copy of it that could drift.
+
+    A leg split over several machines gives one row per part, all of the newest
+    run which has every part; those rows also carry ``shard`` and ``shards``.
     """
-    best: dict[str, dict[str, Any]] = {}
+    rows: list[dict[str, Any]] = []
+    for run in _legs(listing, pattern, branch).values():
+        complete = [parts for parts in run if len(parts) == _shards_of(parts)]
+        if complete:
+            rows.extend(max(complete, key=_newest).values())
+    return sorted(rows, key=lambda row: row["name"])
+
+
+def _shards_of(parts: dict[int, dict[str, Any]]) -> int:
+    return next(iter(parts.values())).get("shards", 1)
+
+
+def _newest(parts: dict[int, dict[str, Any]]) -> str:
+    return max(row["created_at"] for row in parts.values())
+
+
+def _leg_name(row: dict[str, Any]) -> str:
+    """The artifact name without its shard: one name per python leg."""
+    return row["name"].split("-shard")[0]
+
+
+def _legs(
+    listing: Any, pattern: re.Pattern[str], branch: str | None,
+) -> dict[str, list[dict[int, dict[str, Any]]]]:
+    """``{leg name: [{part: row}, ...]}``, one dict of parts per run of a leg.
+
+    A leg which is not split has one part. Of two artifacts for the same part of
+    the same run (a re-run), the newest is kept.
+    """
+    runs: dict[str, dict[tuple[Any, int], dict[int, dict[str, Any]]]] = {}
     for art in _listing_rows(listing):
         if not isinstance(art, dict):
             continue
@@ -321,10 +363,15 @@ def select_artifacts(
             "head_sha": str(run.get("head_sha") or ""),
             "created_at": str(art.get("created_at") or ""),
         }
-        current = best.get(name)
+        groups = match.groupdict()
+        if groups.get("shards"):
+            row["shard"], row["shards"] = int(groups["shard"]), int(groups["shards"])
+        parts = runs.setdefault(_leg_name(row), {}).setdefault(
+            (row["run_id"], row.get("shards", 1)), {})
+        current = parts.get(row.get("shard", 1))
         if current is None or row["created_at"] > current["created_at"]:
-            best[name] = row
-    return [best[name] for name in sorted(best)]
+            parts[row.get("shard", 1)] = row
+    return {leg: list(by_run.values()) for leg, by_run in runs.items()}
 
 
 def legs_without_branch(
@@ -338,18 +385,34 @@ def legs_without_branch(
     ``no main run in the artifact window`` note and a leg that vanished from
     ``main``'s view never renders as a leg that was never there.
     """
-    on_branch = {art["name"] for art in select_artifacts(listing, pattern, branch)}
-    anywhere = {art["name"] for art in select_artifacts(listing, pattern, None)}
-    return sorted(anywhere - on_branch)
+    return sorted(set(_legs(listing, pattern, None)) - set(_legs(listing, pattern, branch)))
+
+
+def incomplete_runs(
+    listing: Any, pattern: re.Pattern[str] = ARTIFACT_RE,
+    branch: str = MAIN_BRANCH,
+) -> list[str]:
+    """One line for each split leg whose newest run lacks a part and is not read."""
+    notes = []
+    for leg, runs in sorted(_legs(listing, pattern, branch).items()):
+        parts = max(runs, key=_newest)
+        shards = _shards_of(parts)
+        missing = [str(i) for i in range(1, shards + 1) if i not in parts]
+        if missing:
+            run_id = next(iter(parts.values()))["run_id"]
+            notes.append(f"{leg}: run {run_id} not read, no part "
+                         f"{', '.join(missing)} of {shards}")
+    return notes
 
 
 def branch_notes(
     listing: Any, pattern: re.Pattern[str] = ARTIFACT_RE,
     branch: str = MAIN_BRANCH,
 ) -> list[str]:
-    """The sidecar ``notes`` for ``legs_without_branch``: one line per leg."""
+    """The sidecar ``notes``: the legs of ``legs_without_branch`` and ``incomplete_runs``."""
     return [f"{name}: {NO_MAIN_RUN_NOTE}"
-            for name in legs_without_branch(listing, pattern, branch)]
+            for name in legs_without_branch(listing, pattern, branch)
+            ] + incomplete_runs(listing, pattern, branch)
 
 
 def parse_timings(text: str) -> tuple[dict[str, Any] | None, str]:
@@ -626,6 +689,35 @@ def slow_prompt(repo: str, entry: str, prev_s: Any, now_s: Any,
 
 
 # --- per-repo sidecar --------------------------------------------------------
+def _join_parts(parts: list[dict[str, Any]]) -> dict[str, Any]:
+    """The sidecar legs of one run's parts of a split leg, as one leg.
+
+    A part which could not be read gives the whole leg its error and no entries:
+    the record keeps the first reading of a run, so a leg with scripts missing
+    would stay in it. A cache counts as a hit only if every part restored it,
+    and ``setup_s`` is the slowest part's.
+    """
+    out = dict(parts[0])
+    out["at"] = max(part["at"] for part in parts)
+    out["error"] = "; ".join(part["error"] for part in parts if part["error"])
+    out["env_profile"] = next((p["env_profile"] for p in parts if p["env_profile"]), "")
+
+    entries = {entry["entry"]: entry for part in parts for entry in part["entries"]}
+    out["entries"] = [] if out["error"] else [entries[key] for key in sorted(entries)]
+    out["counts"] = leg_counts(out["entries"])
+    out["total_s"] = out["counts"].pop("total_s")
+
+    caches = [part["cache"] for part in parts]
+    out["cache"] = dict(caches[0])
+    for key in ("jax", "datasets", "numba"):
+        states = {cache[key] for cache in caches}
+        out["cache"][key] = next(
+            state for state in ("miss", UNKNOWN_CACHE_STATE, "hit") if state in states)
+    out["cache"]["setup_s"] = max(
+        (cache["setup_s"] for cache in caches if cache["setup_s"] is not None), default=None)
+    return out
+
+
 def build_sidecar(
     name: str,
     group: str,
@@ -658,6 +750,7 @@ def build_sidecar(
         }
 
     out_legs: list[dict[str, Any]] = []
+    parts_of: dict[tuple[str, Any], list[dict[str, Any]]] = {}
     for leg in legs or []:
         if not isinstance(leg, dict):
             continue
@@ -699,6 +792,9 @@ def build_sidecar(
                 "total_s": total_s,
             }
         )
+        if art.get("shards"):
+            parts_of.setdefault((out_legs[-1]["python"], run_id), []).append(out_legs.pop())
+    out_legs.extend(_join_parts(parts) for parts in parts_of.values())
     out_legs.sort(key=lambda leg: (str(leg.get("python") or ""), str(leg.get("artifact_id") or "")))
     return {
         "name": name, "group": group, "owner": owner, "error": "",

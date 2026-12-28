@@ -188,6 +188,8 @@ def build_sidecar(name: str, group: str, owner: str, source: str,
             "found": False, "records": None,
             "plugin_error": "", "plugin_errors": 0,
         }
+        if art.get("shards"):  # one part of a leg split over several machines
+            out["shard"] = f"{art.get('shard')}of{art['shards']}"
         if not out["error"]:
             got = read_leg(leg.get("dir"))
             out["found"] = got["found"]
@@ -298,6 +300,7 @@ def aggregate(sidecars: list[dict[str, Any]], ts: str,
                 "head_sha": str(leg.get("head_sha") or ""),
                 "head_branch": str(leg.get("head_branch") or ""),
                 "at": str(leg.get("at") or ""),
+                **({"shard": leg["shard"]} if leg.get("shard") else {}),
             })
             for record in records:
                 if not isinstance(record, dict):
@@ -388,7 +391,9 @@ def history_line(repo: str, entry: dict[str, Any], today: str) -> dict[str, Any]
         "run_url": str(newest.get("run_url") or ""),
         "head_sha": str(newest.get("head_sha") or ""),
         "head_branch": str(newest.get("head_branch") or ""),
-        "legs": sorted(f"{l.get('source') or 'unit'}/{l.get('python') or '?'}" for l in legs),
+        # With the shard, so that a read of some parts is not taken for all of them.
+        "legs": sorted(f"{l.get('source') or 'unit'}/{l.get('python') or '?'}"
+                       + (f"-{l['shard']}" if l.get("shard") else "") for l in legs),
         "keys": {k: v for k, v in sorted(top)},
         "totals": {"keys": len(counts), "records": first + third,
                    "first_party": first, "third_party": third},

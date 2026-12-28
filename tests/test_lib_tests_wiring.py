@@ -17,8 +17,8 @@ CONTENT, because numba keys every cache entry on its source file's
 That stamp is what makes the prefix fallback safe and lets the numba key name
 no library commit.
 
-The `unittest-nojax` job is asserted UNCHANGED on purpose: it exists to prove
-the jax-absent import path, it runs one python version, and a second dataset
+The `unittest-nojax` job is asserted to record NOTHING on purpose: it exists to
+prove the jax-absent import path, it runs one python version, and a second dataset
 from it would be a second channel measuring a different environment.
 
 PyYAML parses the bare `on:` key as boolean True, hence the `data[True]` reads
@@ -122,7 +122,7 @@ def test_the_artifact_is_named_per_python_leg_and_never_fails_the_gate():
     assert _index(steps, "Run tests") < _index(steps, UPLOAD_STEP)
 
 
-def test_the_nojax_job_is_unchanged():
+def test_the_nojax_job_records_no_timings():
     """One dataset, one environment: the jax-absent leg proves imports work
     without jax, and timing it would measure a different thing under the same
     name."""
@@ -265,11 +265,14 @@ def test_the_suite_runs_under_both_cache_dirs_and_is_otherwise_untouched():
 
 
 def test_only_the_suites_known_to_pass_in_parallel_run_in_parallel():
-    """autofit's tests share an output folder, so xdist is a list, not a default."""
-    run = _step(_steps("unittest"), "Run tests")["run"]
-    assert 'autogalaxy|autolens) XDIST_ARGS="-n logical --dist loadfile" ;;' in run
-    assert run.count("XDIST_ARGS=") == 2     # the empty default and that one case
-    assert "pytest-xdist" in _step(_steps("unittest"), INSTALL_STEP)["run"]
+    """A suite can depend on state its tests share, so xdist is a list, not a
+    default, and the same list with and without jax."""
+    for job, name in (("unittest", "Run tests"), ("unittest-nojax", "Run tests (jax absent)")):
+        run = _step(_steps(job), name)["run"]
+        assert 'autofit|autogalaxy|autolens) XDIST_ARGS="-n logical --dist loadfile" ;;' in run
+        assert run.count("XDIST_ARGS=") == 2     # the empty default and that one case
+        assert run.rstrip().endswith("$XDIST_ARGS")
+        assert any("pytest-xdist" in str(step.get("run")) for step in _steps(job))
 
 
 def test_coverage_uses_sys_monitoring():

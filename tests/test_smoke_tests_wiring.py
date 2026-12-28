@@ -33,6 +33,7 @@ in the sibling wiring tests; nothing here needs the triggers.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -63,9 +64,9 @@ NEW_STEPS = (KEYS_STEP, JAX_RESTORE_STEP, DS_RESTORE_STEP, NUMBA_RESTORE_STEP,
              NUMBA_SAVE_STEP, DS_SAVE_STEP)
 
 
-def _job():
+def _job(name="smoke"):
     data = yaml.safe_load((WORKFLOWS / "smoke-tests.yml").read_text())
-    return data["jobs"]["smoke"]
+    return data["jobs"][name]
 
 
 def _steps():
@@ -703,3 +704,64 @@ def test_custom_runner_keeps_docs_only_skip(tmp_path):
 
 def test_runner_input_reaches_classifier():
     assert _classify_step()["env"]["RUNNER"] == "${{ inputs.runner }}"
+
+
+# --- shards: a list too long for one machine --------------------------------
+
+MATRIX_STEP = "Resolve the matrix"
+
+
+def _matrix(tmp_path, shards=None, runner=".github/scripts/run_smoke.py"):
+    """Run the step's own script in a workspace; ``(exit code, matrix)``."""
+    if shards is not None:
+        (tmp_path / ".github").mkdir(exist_ok=True)
+        (tmp_path / ".github" / "smoke_shards").write_text(shards)
+    output = tmp_path / "github_output"
+    output.write_text("")
+    step = _step(_job("changes")["steps"], MATRIX_STEP)
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]], cwd=tmp_path, capture_output=True, text=True,
+        env={**os.environ, "GITHUB_OUTPUT": str(output),
+             "PYTHON_VERSIONS": '["3.12", "3.13"]', "RUNNER": runner})
+    written = output.read_text()
+    return done.returncode, json.loads(written.removeprefix("matrix=")) if written else None
+
+
+def test_a_workspace_without_a_shard_count_keeps_its_matrix(tmp_path):
+    """No `shard` key at all: job, cache and artifact names stay as they were."""
+    whole = {"python-version": ["3.12", "3.13"]}
+    assert _matrix(tmp_path) == (0, whole)
+    assert _matrix(tmp_path, "1\n") == (0, whole)
+
+
+def test_a_shard_count_runs_every_part_on_every_python_leg(tmp_path):
+    assert _matrix(tmp_path, "3\n") == (
+        0, {"python-version": ["3.12", "3.13"], "shard": ["1of3", "2of3", "3of3"]})
+
+
+def test_an_unusable_shard_count_is_red(tmp_path):
+    for text in ("", "0", "two", "-1", "10", "2 3"):
+        code, matrix = _matrix(tmp_path, text)
+        assert code != 0 and matrix is None, text
+
+
+def test_a_custom_runner_is_not_split(tmp_path):
+    """It may not read SMOKE_SHARD, and would run everything on every machine."""
+    assert _matrix(tmp_path, "3", runner="other.py") == (
+        0, {"python-version": ["3.12", "3.13"]})
+
+
+def test_the_shard_reaches_the_runner_the_caches_and_the_artifact():
+    smoke = _job()
+    assert smoke["strategy"]["matrix"] == "${{ fromJSON(needs.changes.outputs.matrix) }}"
+    assert smoke["env"]["SHARD_SUFFIX"] == (
+        "${{ matrix.shard && format('-shard{0}', matrix.shard) || '' }}")
+    (runner,) = [s for s in smoke["steps"] if 'python "$RUNNER"' in str(s.get("run"))]
+    assert runner["env"]["SMOKE_SHARD"] == "${{ matrix.shard }}"
+    # The pip wheels are the same for every shard; the other caches hold what
+    # this shard's scripts produced.
+    for step in smoke["steps"]:
+        if str(step.get("uses", "")).startswith("actions/cache") and "pip" not in step["name"]:
+            assert "${{ env.SHARD_SUFFIX }}" in step["with"]["key"], step["name"]
+            assert "restore-keys" not in step["with"] or \
+                "${{ env.SHARD_SUFFIX }}" in step["with"]["restore-keys"], step["name"]
