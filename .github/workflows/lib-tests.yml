@@ -384,11 +384,10 @@ jobs:
           fi
           # Four workers on the four-core runner, a whole file per worker so
           # module fixtures and in-process JAX compiles are still shared. Opt-in
-          # per package: a suite joins once it is known to pass this way
-          # (autofit does not yet: its tests share test_autofit/output/).
+          # per package: a suite joins once it is known to pass this way.
           XDIST_ARGS=""
           case "${{ inputs.package }}" in
-            autogalaxy|autolens) XDIST_ARGS="-n logical --dist loadfile" ;;
+            autofit|autogalaxy|autolens) XDIST_ARGS="-n logical --dist loadfile" ;;
           esac
           pushd "${{ steps.map.outputs.repo }}"
           # --junitxml is pytest's BUILT-IN machine-readable per-test record:
@@ -629,7 +628,7 @@ jobs:
       - name: Install ([optional] extras), then strip the jax package family
         run: |
           pip install --upgrade pip setuptools wheel
-          pip install pytest coverage pytest-cov
+          pip install pytest coverage pytest-cov pytest-xdist
           for r in ${{ steps.map.outputs.deps }} ${{ steps.map.outputs.repo }}; do
             pip install "./$r[optional]"
           done
@@ -647,8 +646,13 @@ jobs:
           for r in ${{ steps.map.outputs.deps }} ${{ steps.map.outputs.repo }}; do
             export PYTHONPATH="$PYTHONPATH:$ROOT/$r"
           done
+          # The same suites in parallel as in the jax leg above.
+          XDIST_ARGS=""
+          case "${{ inputs.package }}" in
+            autofit|autogalaxy|autolens) XDIST_ARGS="-n logical --dist loadfile" ;;
+          esac
           pushd "${{ steps.map.outputs.repo }}"
-          pytest
+          pytest $XDIST_ARGS
 
       - name: Slack on failure
         if: ${{ failure() }}
