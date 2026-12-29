@@ -28,7 +28,7 @@ copy → paste, on a laptop or a phone.
 <!-- heart:begin -->
 🟡 Monitoring 15/100 · release **YELLOW** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
 
-**Warnings:** workspace validation not passing (4 failed, cloud#52280717974: autolens notebooks/imaging/likelihood_function.ipynb, autolens notebooks/interferometer/likelihood_function.ipynb, autolens scripts/imaging/likelihood_function.py, +1 more); [PyAutoFit](https://github.com/PyAutoLabs/PyAutoFit): open PR 7d old; [euclid_strong_lens_modeling_pipeline](https://github.com/PyAutoLabs/euclid_strong_lens_modeling_pipeline): open PR 7d old
+**Warnings:** workspace validation not passing (1 failed, cloud#52502399395: autofit_test scripts/graphical/ep_ic50.py); [PyAutoFit](https://github.com/PyAutoLabs/PyAutoFit): open PR 7d old; [euclid_strong_lens_modeling_pipeline](https://github.com/PyAutoLabs/euclid_strong_lens_modeling_pipeline): open PR 7d old
 <!-- heart:end -->
 
 ## How PyAutoHeart works
