@@ -58,31 +58,10 @@ WITHIN = "within"
 EXEMPT = "exempt"
 
 # Fallback when config/repos.yaml has no `budgets:` block; kept in sync with
-# the YAML.
+# the YAML, except `unit_test_files`: library names belong in the config only.
 DEFAULT_BUDGETS: dict[str, Any] = {
     "unit_test_s": 5.0,
-    "unit_test_files": [
-        {"repo": "PyAutoLens", "path": "test_autolens/point/solver/certified/",
-         "limit_s": 10.0, "reason": "each test compiles a certified point solve"},
-        {"repo": "PyAutoLens", "path": "test_autolens/point/fit/test_fit_certified_flag.py",
-         "limit_s": 10.0, "reason": "each test compiles a certified point solve"},
-        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/abstract/test_cosmology.py",
-         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
-        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/abstract/test_mge_near_circular.py",
-         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
-        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/abstract/test_profile_stack.py",
-         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
-        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/dark/test_kaplinghat.py",
-         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
-        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/dark/test_m200_shapes.py",
-         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
-        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/dark/test_yang24.py",
-         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
-        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/sheets/test_mass_sheet_frame.py",
-         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
-        {"repo": "PyAutoGalaxy", "path": "test_autogalaxy/profiles/mass/stellar/test_sersic.py",
-         "limit_s": 10.0, "reason": "compiles the JAX gradients of mass profiles"},
-    ],
+    "unit_test_files": [],
     "script_s": 60.0,
     "gate_s": 480.0,
     "import_s": 2.5,

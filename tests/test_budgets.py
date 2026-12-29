@@ -26,7 +26,9 @@ def _bud(**kw):
 
 # --- config ------------------------------------------------------------------
 def test_defaults_mirror_the_shipped_config():
-    assert budgets.load_budgets() == budgets.DEFAULT_BUDGETS
+    shipped = budgets.load_budgets()
+    assert shipped.pop("unit_test_files")            # the config's own list
+    assert {**shipped, "unit_test_files": []} == budgets.DEFAULT_BUDGETS
 
 
 def test_absent_block_or_unreadable_config_is_the_defaults(tmp_path):
