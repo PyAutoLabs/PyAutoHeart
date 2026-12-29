@@ -26,9 +26,9 @@ copy → paste, on a laptop or a phone.
 <!-- The line below is auto-updated by .github/workflows/heart-health.yml (everything -->
 <!-- between the heart:begin/heart:end markers is replaced with the rendered strip). -->
 <!-- heart:begin -->
-🔴 Monitoring 0/100 · release **RED** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
+🟡 Monitoring 15/100 · release **YELLOW** · [dashboard →](https://pyautolabs.github.io/PyAutoHeart/)
 
-**Blockers:** release validation FAILED (stage integrate)
+**Warnings:** workspace validation not passing (4 failed, cloud#52280717974: autolens notebooks/imaging/likelihood_function.ipynb, autolens notebooks/interferometer/likelihood_function.ipynb, autolens scripts/imaging/likelihood_function.py, +1 more); [PyAutoFit](https://github.com/PyAutoLabs/PyAutoFit): open PR 7d old; [euclid_strong_lens_modeling_pipeline](https://github.com/PyAutoLabs/euclid_strong_lens_modeling_pipeline): open PR 7d old
 <!-- heart:end -->
 
 ## How PyAutoHeart works
