@@ -344,7 +344,11 @@ jobs:
                       yield {**d, "name": name}
 
           for d in evidence("ci_status", "CI"):
-              if d.get("conclusion") not in (None, "", "success"):
+              if not d.get("conclusion") and d.get("status"):
+                  # Not finished is not green, and not red either. (No status at
+                  # all is a repo with no runs on main: nothing to wait for.)
+                  unread.append(f"- {d['name']}: CI has no conclusion yet ({d['status']})")
+              elif d.get("conclusion") not in (None, "", "success"):
                   line = f"- **{d['name']}**: CI {d.get('conclusion')} ({d.get('workflow','?')})"
                   if d.get("url"):
                       line += f" — [failing run]({d['url']})"
@@ -362,13 +366,13 @@ jobs:
           if yellow:
               lines += ["## 🟡 Yellow", *yellow, ""]
           if unread:
-              lines += ["## ⚪ Not read", *unread, ""]
+              lines += ["## ⚪ Not known", *unread, ""]
           if not red and not yellow and not unread:
               lines += ["✅ All cloud checks green (CI passing, no stale PRs)."]
           body = "\n".join(lines)
           pathlib.Path("/tmp/heart_health_body.md").write_text(body + "\n")
           # "unread" neither opens an issue nor closes one: a query that failed
-          # is no news, bad or good.
+          # or a run still going is no news, bad or good.
           status = ("red" if red else "yellow" if yellow else
                     "unread" if unread else "green")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:

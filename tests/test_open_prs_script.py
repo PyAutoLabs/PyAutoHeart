@@ -226,6 +226,17 @@ def test_a_polled_repo_with_no_record_is_unread_not_green(tmp_path, kinds, said)
     assert status == "status=unread" and f"RepoA: {said}" in body
 
 
+@pytest.mark.parametrize("ci, expected", [
+    ({"conclusion": "", "status": "in_progress", "error": ""}, "unread"),
+    ({"conclusion": "", "status": "queued", "error": ""}, "unread"),
+    ({"conclusion": "", "status": "", "error": ""}, "green"),       # no runs on main
+])
+def test_unfinished_ci_is_neither_green_nor_red(tmp_path, ci, expected):
+    status, body = _classify(tmp_path, {"RepoA": {"ci_status": ci, "open_prs": NO_PRS}})
+    assert status == f"status={expected}"
+    assert ("RepoA: CI has no conclusion yet" in body) == (expected == "unread")
+
+
 def test_a_truncated_record_is_unread(tmp_path):
     good = {"ci_status": CI_OK, "open_prs": NO_PRS}
     assert _classify(tmp_path, {"RepoA": good})[0] == "status=green"
@@ -253,4 +264,4 @@ def test_the_classifier_still_reports_green_and_red(tmp_path):
     # A real finding outranks a gap elsewhere, and the gap is still listed.
     status, body = _classify(tmp_path, {
         "RepoA": {}, "RepoB": {"ci_status": CI_OK, "open_prs": old}})
-    assert status == "status=red" and "## ⚪ Not read" in body
+    assert status == "status=red" and "## ⚪ Not known" in body
