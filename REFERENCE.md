@@ -81,7 +81,10 @@ back to grey after 48 h (`DEVBOX_FRESH_SECONDS`).
 - **ci_status** (`checks/ci_status.sh`) — latest CI conclusion per repo via
   `gh` (the failing run's URL is cached and surfaced on the board). RED when a
   library's latest conclusion is not `success`.
-- **open_prs** (`checks/open_prs.sh`) — open PR count + max age. YELLOW at `>= 7d`.
+- **open_prs** (`checks/open_prs.sh`) — open PR count + max age, read over REST
+  (`gh api`). YELLOW at `>= 7d`. A read that fails is recorded as unavailable and
+  shown grey, never as 0 open; readiness lists it in `na_reasons` and it does not
+  move the verdict.
 - **worktree_drift** (`checks/worktree_drift.sh`) — `PyAutoLabs-wt/` dirs vs
   PyAutoMind `active.md` (orphan / missing / dirty). Monitoring. Also reports
   **mind_checkout_lag** (`checks/mind_checkout_lag.py`): a dirty file in the

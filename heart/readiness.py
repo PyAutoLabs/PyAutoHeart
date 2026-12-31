@@ -72,6 +72,10 @@ workspaces' ``main``. Keeping evidence gaps in their own tier is what makes
 GREEN reachable in steady state and keeps YELLOW meaning "something is
 actually wrong" instead of training ack-fatigue.
 
+Under either profile ``na_reasons`` also names the repos whose open PRs could
+not be read. An old open PR is YELLOW, but the failed read is only said: it
+blocks nothing.
+
 **The development-ship gate** (``--dev --repos A,B``; ``dev_ship``; human
 ruling 2026-11-12, PyAutoHeart#340) answers a different question from the
 release gate — "may this branch ship?", not "may ``main`` be published?":
@@ -1099,15 +1103,25 @@ def compute(
             )
 
     # --- open PRs across all repos (YELLOW) ---
+    # A repo whose PRs could not be read is SAID (``na_reasons``), never read as
+    # "no old PR". It is deliberately not a tier: STALE would turn a GREEN that
+    # may release today into one that may not, and that is a human's ruling.
+    prs_unread: list[str] = []
     for name, body in sorted(repos.items()):
         if not isinstance(body, dict):
             continue
         pr = body.get("open_prs", {}) or {}
+        if pr.get("error"):
+            prs_unread.append(name)
+            continue
         if _as_int(pr.get("open_count", 0)) > 0 and _as_int(pr.get("max_age_days", 0)) >= 7:
             text = f"{name}: open PR {_as_int(pr.get('max_age_days'))}d old"
             add("yellow", text, "open_pr", name, repo=name, evidence_ts=pr.get("ts"))
             repository_reasons.append({"repo": name, "key": "open_pr",
                                        "text": text, "severity": "yellow"})
+    if prs_unread:
+        na.append(f"open PRs could not be read for {len(prs_unread)} repo(s), so their "
+                  "age is not judged (never gates): " + ", ".join(prs_unread))
 
     # --- release-ci: name the dev-box-local evidence this snapshot never
     # carried, so "out of scope" is a stated fact, not an assumption. Slices

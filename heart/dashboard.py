@@ -577,6 +577,21 @@ def _repo_remedy(name: str, key: str) -> dict | None:
     return None
 
 
+#: Entry key of a repo whose open PRs could not be read (``open_prs`` ``error``).
+PRS_UNREAD = "open_prs_unavailable"
+
+
+def _row_state(entries: Sequence[dict]) -> str:
+    """One repo's colour. A check this machine never runs (``checkout_unobserved``)
+    leaves it to the others; a read that was tried and FAILED keeps an otherwise
+    healthy repo grey, so "could not read" never adds up to green."""
+    observed = [e["state"] for e in entries if e["state"] != UNOBS]
+    state = _worst(observed) if observed else UNOBS
+    if state in (OK, INFO) and any(e["key"] == PRS_UNREAD for e in entries):
+        return UNOBS
+    return state
+
+
 def _repo_entries(name: str, body: dict, *, unobserved: Sequence[str],
                   repository_reasons: list[dict], ts: str = "") -> list[dict]:
     """Observations retain their identity and the impact emitted by readiness."""
@@ -637,7 +652,11 @@ def _repo_entries(name: str, body: dict, *, unobserved: Sequence[str],
             add(key, reason, WARN, "local checkout", action=_repo_remedy(name, key))
 
     pr = body.get("open_prs") or {}
-    if _as_int(pr.get("open_count")):
+    if pr.get("error"):
+        # The read failed: grey, and never the "clean / nominal" below.
+        add(PRS_UNREAD, "open PRs unavailable (query failed)", UNOBS, "GitHub PRs",
+            evidence=pr["error"])
+    elif _as_int(pr.get("open_count")):
         n, age = _as_int(pr.get("open_count")), _as_int(pr.get("max_age_days"))
         add("open_pr", f"PR×{n} ({age}d)", INFO, "GitHub PRs",
             action=_repo_remedy(name, "open_pr") if age >= 7 else None)
@@ -653,9 +672,7 @@ def _lib_row(name: str, body: dict, *, unobserved: Sequence[str],
         repository_reasons = readiness.compute({"repos": {name: body}})["repository_reasons"]
     entries = _repo_entries(name, body, unobserved=unobserved,
                             repository_reasons=repository_reasons)
-    observed = [e["state"] for e in entries if e["state"] != UNOBS]
-    return (_worst(observed) if observed else UNOBS,
-            "  ".join(e["reason"] for e in entries))
+    return _row_state(entries), "  ".join(e["reason"] for e in entries)
 
 
 def _repo_section(
@@ -674,9 +691,8 @@ def _repo_section(
         observations = _repo_entries(name, body, unobserved=unobserved,
                                      repository_reasons=repository_reasons, ts=ts)
         entries.extend(observations)
-        observed = [e["state"] for e in observations if e["state"] != UNOBS]
-        state = _worst(observed) if observed else UNOBS
-        rows.append((state, name, "  ".join(e["reason"] for e in observations)))
+        rows.append((_row_state(observations), name,
+                     "  ".join(e["reason"] for e in observations)))
         for e in observations:
             if e["state"] == FAIL and e.get("evidence"):
                 links.append({"label": f"{name} run", "url": e["evidence"],
@@ -685,7 +701,11 @@ def _repo_section(
         return None
     entries.sort(key=lambda e: ({FAIL: 0, WARN: 1, INFO: 2, UNOBS: 3, OK: 4}[e["state"]], e["id"]))
     n_bad = sum(1 for state, _, _ in rows if state in (FAIL, WARN))
-    summary = f"{len(rows)} repos" + (f", {n_bad} need attention" if n_bad else " nominal")
+    n_unread = sum(1 for e in entries if e["key"] == PRS_UNREAD)
+    summary = f"{len(rows)} repos" + (
+        f", {n_bad} need attention" if n_bad else "" if n_unread else " nominal")
+    if n_unread:
+        summary += f", open PRs unread for {n_unread}"
     if n_bad:
         impacted = {e["subject"] for e in entries if e["affects_release"]}
         summary += f" · {len(impacted)} affect release"
@@ -1508,21 +1528,29 @@ def _no_run_section(totals: dict, rows: list[dict], repo_rows: list[dict]) -> Se
     permanent = _as_int(totals.get("permanent"))
     unmeasured = _as_int(totals.get("unmeasured_slow"))
     present = _as_int(totals.get("repos_present"))
+    unread = [str(r.get("repo")) for r in repo_rows if r.get("error")]
 
     if unmeasured or needs_fix:
         st = WARN
+    elif unread:
+        st = UNOBS          # a census with a file it could not read is not a pass
     elif not slow and not needs_fix and permanent:
         st = INFO           # only correct-by-design skips: a fact, not a to-do
     else:
         st = OK
     summary = (f"{slow} SLOW ({unmeasured} unmeasured) / {needs_fix} NEEDS_FIX / "
                f"{permanent} permanent across {present} workspaces")
+    if unread:
+        summary += f" · {len(unread)} unread"
 
     details = [
         f"{r.get('repo')}: {r.get('entry')} {r.get('marker')} {r.get('date') or 'undated'}"
         for r in rows[:5]
     ]
-    absent = [str(r.get("repo")) for r in repo_rows if not r.get("present")]
+    if unread:
+        details.append(f"no_run.yaml could not be read: {', '.join(unread[:4])}")
+    absent = [str(r.get("repo")) for r in repo_rows
+              if not r.get("present") and not r.get("error")]
     if absent:
         # Honest data, not an error — some repos genuinely have no no_run.yaml.
         details.append(f"no no_run.yaml: {', '.join(absent[:4])}")

@@ -320,18 +320,22 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib
           state = pathlib.Path(os.environ["HEART_STATE_DIR"]) / "per-repo"
-          red, yellow = [], []
+          red, yellow, unread = [], [], []
           for f in sorted(state.glob("*.ci_status.json")):
               d = json.loads(f.read_text())
-              if d.get("conclusion") not in (None, "", "success"):
+              if d.get("error"):
+                  unread.append(f"- {d['name']}: CI could not be read ({d['error']})")
+              elif d.get("conclusion") not in (None, "", "success"):
                   line = f"- **{d['name']}**: CI {d.get('conclusion')} ({d.get('workflow','?')})"
                   if d.get("url"):
                       line += f" — [failing run]({d['url']})"
                   red.append(line)
           for f in sorted(state.glob("*.open_prs.json")):
               d = json.loads(f.read_text())
-              age = d.get("max_age_days", 0)
-              if d.get("open_count", 0) and age >= 30:
+              age = d.get("max_age_days") or 0
+              if d.get("error"):
+                  unread.append(f"- {d['name']}: open PRs could not be read ({d['error']})")
+              elif d.get("open_count", 0) and age >= 30:
                   red.append(f"- **{d['name']}**: open PR {age}d old (>30d)")
               elif d.get("open_count", 0) and age >= 7:
                   yellow.append(f"- {d['name']}: open PR {age}d old")
@@ -341,18 +345,23 @@ jobs:
               lines += ["## 🔴 Red", *red, ""]
           if yellow:
               lines += ["## 🟡 Yellow", *yellow, ""]
-          if not red and not yellow:
+          if unread:
+              lines += ["## ⚪ Not read", *unread, ""]
+          if not red and not yellow and not unread:
               lines += ["✅ All cloud checks green (CI passing, no stale PRs)."]
           body = "\n".join(lines)
           pathlib.Path("/tmp/heart_health_body.md").write_text(body + "\n")
-          status = "red" if red else ("yellow" if yellow else "green")
+          # "unread" neither opens an issue nor closes one: a query that failed
+          # is no news, bad or good.
+          status = ("red" if red else "yellow" if yellow else
+                    "unread" if unread else "green")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"status={status}\n")
           print(body)
           PY
 
       - name: Open or update [heart-health] tracking issue
-        if: steps.classify.outputs.status != 'green'
+        if: steps.classify.outputs.status == 'red' || steps.classify.outputs.status == 'yellow'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
