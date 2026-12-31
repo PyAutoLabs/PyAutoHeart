@@ -1189,10 +1189,18 @@ def build_board(
     if isinstance(uc, dict) and uc.get("repos"):
         total = _as_int(uc.get("total_findings"))
         dirty = [r for r in uc["repos"] if _as_int(r.get("findings")) > 0]
+        # An older sweep marks a checkout it did not find only by `present`.
+        unread = [r for r in uc["repos"] if r.get("error") or r.get("present") is False]
+        gaps = [f"{r['repo']}: {r.get('error') or 'checkout not found'}" for r in unread[:8]]
         if dirty:
             summary = f"{total} forbidden pattern(s) in {len(dirty)} repo(s)  (swept {uc.get('ts', '?')})"
-            details = [f"{r['repo']}: {r['findings']}" for r in dirty[:8]]
+            details = [f"{r['repo']}: {r['findings']}" for r in dirty[:8]] + gaps
             sections.append(Section("url_check", "URL hygiene", WARN, summary, details))
+        elif unread:
+            sections.append(Section(
+                "url_check", "URL hygiene", UNOBS,
+                f"{len(uc['repos']) - len(unread)} repos clean, {len(unread)} not scanned "
+                f"(swept {uc.get('ts', '?')})", gaps))
         else:
             sections.append(Section("url_check", "URL hygiene", OK,
                                     f"{len(uc['repos'])} repos clean (swept {uc.get('ts', '?')})", []))

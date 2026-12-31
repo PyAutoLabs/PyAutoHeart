@@ -1,7 +1,12 @@
 """tests/test_url_check.py — offline forbidden-URL regex guard (moved from PyAutoHands)."""
 
+import datetime
+import json
+import os
 import subprocess
 from pathlib import Path
+
+import yaml
 
 SCRIPT = Path(__file__).resolve().parent.parent / "heart" / "checks" / "url_check.sh"
 
@@ -135,3 +140,96 @@ def test_latest_release_colab_url_passes(tmp_path):
     )
     result = run(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# --- a file grep could not read is not a clean one ---------------------------
+def _unreadable(directory):
+    """A dangling link grep -R cannot follow (chmod does not stop root)."""
+    (directory / "gone.md").symlink_to(directory / "nowhere.md")
+
+
+def test_an_unread_file_is_not_a_clean_exit(tmp_path):
+    _unreadable(tmp_path)
+    result = run(tmp_path)
+    assert result.returncode == 3
+    assert result.stdout.count("NOT SCANNED:") == 1 and "gone.md" in result.stdout
+
+
+def test_a_real_match_still_exits_one_beside_an_unread_file(tmp_path):
+    _unreadable(tmp_path)
+    (tmp_path / "README.rst").write_text("https://mybinder.org/v2/gh/a/b/main")
+    result = run(tmp_path)
+    assert result.returncode == 1
+    assert "FORBIDDEN:" in result.stdout and "NOT SCANNED:" in result.stdout
+
+
+def _sweep(tmp_path):
+    (tmp_path / "state").mkdir()
+    subprocess.run(["bash", "-c", """
+source "$1/url_sweep.sh"
+URL_CHECK_REPOS=(RepoA RepoB RepoC)
+root="$2"
+heart_repo_path() { echo "$root/$1"; }
+check_url_sweep
+""", "sweep", str(SCRIPT.parent), str(tmp_path)], check=True, capture_output=True,
+                   env={**os.environ, "HOME": str(tmp_path), "HEART_STATE_DIR": str(tmp_path / "state")})
+    return json.loads((tmp_path / "state" / "url_check.json").read_text())
+
+
+def test_the_sweep_and_the_board_show_unscanned_repos_grey(tmp_path):
+    from heart import dashboard, monitoring
+
+    for name in ("RepoA", "RepoB"):
+        (tmp_path / name).mkdir()
+    _unreadable(tmp_path / "RepoB")                                # RepoC: no checkout
+    swept = _sweep(tmp_path)
+    clean = {r["repo"]: r["clean"] for r in swept["repos"]}
+    assert clean == {"RepoA": True, "RepoB": False, "RepoC": False}
+    assert {r["repo"] for r in swept["repos"] if r.get("error")} == {"RepoB", "RepoC"}
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    snapshot = {"ts": now.isoformat(), "repos": {}, "url_check": swept}
+    board = dashboard.build_board(snapshot, {"verdict": "green"}, now=now)
+    section = next(s for s in board.sections if s.key == "url_check")
+    assert section.state == dashboard.UNOBS
+    assert "1 repos clean, 2 not scanned" in section.summary
+    checks = monitoring.assess(board, snapshot, now=now, families=["url_check"], repos=[])["checks"]
+    assert {c["status"] for c in checks if c["family"] == "url_check"} == {"grey"}
+
+
+def _central_sweep(tmp_path, clone):
+    """Run url-check.yml's sweep step on one repo with git and both guards stubbed."""
+    steps = yaml.safe_load((SCRIPT.parents[2] / ".github/workflows/url-check.yml").read_text())
+    (job,) = steps["jobs"].values()
+    named = {s.get("id") or s.get("name"): s for s in job["steps"]}
+    checks = tmp_path / "heart" / "heart" / "checks"
+    checks.mkdir(parents=True)
+    (checks / "url_check.sh").write_text(SCRIPT.read_text())
+    (checks / "url_check_live.sh").write_text("exit 0\n")
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "git").write_text(f"#!/usr/bin/env bash\n{clone}\n")
+    (tmp_path / "bin" / "git").chmod(0o755)
+    out = tmp_path / "out"
+    body = tmp_path / "body.md"
+    subprocess.run(["bash", "-c", named["sweep"]["run"].replace("/tmp/url_body.md", str(body))],
+                   cwd=tmp_path, check=True, capture_output=True,
+                   env={**os.environ, "REPOS": "RepoA", "GITHUB_OUTPUT": str(out),
+                        "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"})
+    return out.read_text().strip(), body.read_text(), named
+
+
+def test_the_central_sweep_does_not_call_a_failed_clone_clean(tmp_path):
+    status, body, steps = _central_sweep(tmp_path, "exit 128")
+    assert status == "status=unread" and "clone failed" in body and "clean" not in body
+    assert steps["Open or update the [url-check] issue"]["if"].endswith("== 'red'")
+    assert steps["Close the [url-check] issue when clean"]["if"].endswith("== 'green'")
+
+
+def test_the_central_sweep_is_still_green_on_a_clean_clone(tmp_path):
+    assert _central_sweep(tmp_path, 'mkdir -p "${@: -1}"')[0] == "status=green"
+
+
+def test_the_central_sweep_does_not_call_an_unscanned_file_clean(tmp_path):
+    status, body, _ = _central_sweep(
+        tmp_path, 'mkdir -p "${@: -1}"; ln -s nowhere "${@: -1}/gone.md"')
+    assert status == "status=unread" and "NOT SCANNED" in body
