@@ -1113,6 +1113,12 @@ def compute(
                 "profiling_drift", "more", evidence_ts=drift.get("ts"),
             )
 
+    if drift.get("errors"):
+        # Said, never a tier, like every other failed read here: such a file
+        # counted for nothing before too.
+        na.append(f"{len(drift['errors'])} profiling result(s) could not be read, so their "
+                  "drift is not judged (never gates)")
+
     # --- open PRs across all repos (YELLOW) ---
     # A repo whose PRs could not be read is SAID (``na_reasons``), never read as
     # "no old PR". It is deliberately not a tier: STALE would turn a GREEN that

@@ -988,6 +988,8 @@ def build_board(
         if drift:
             n = _as_int(drift.get("drift_count"))
             scanned = _as_int(drift.get("files_scanned"))
+            unread = [str(e.get("file")) for e in drift.get("errors") or []
+                      if isinstance(e, dict)]
             if not drift.get("observed"):
                 st, summary = WARN, "autolens_profiling/results not found"
                 details = []
@@ -999,8 +1001,11 @@ def build_board(
                     for f in (drift.get("findings") or [])[:5]
                 ]
             else:
-                st, summary = OK, f"{scanned} results clean"
+                st, summary = UNOBS if unread else OK, f"{scanned} results clean"
                 details = []
+            if unread:
+                summary += f", {len(unread)} could not be read"
+                details += [f"unread: {name}" for name in unread[:5]]
             sections.append(
                 Section("profiling_drift", "Profiling drift", st, summary, details)
             )
