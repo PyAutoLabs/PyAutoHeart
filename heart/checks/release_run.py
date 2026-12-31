@@ -87,8 +87,14 @@ def _parse_ts(ts: Any) -> datetime.datetime | None:
     return t.replace(tzinfo=datetime.timezone.utc) if t.tzinfo is None else t
 
 
+class RunQueryError(RuntimeError):
+    """The run list could not be read, which is not the same as no runs."""
+
+
 def latest_run() -> dict[str, Any] | None:
-    """Latest release-integrate run via ``gh``; None if unavailable/no runs."""
+    """Latest release-integrate run via ``gh``; None if there is none.
+
+    Raises :class:`RunQueryError` when ``gh`` could not answer."""
     try:
         out = subprocess.run(
             ["gh", "run", "list", "--repo", RELEASE_REPO,
@@ -96,9 +102,12 @@ def latest_run() -> dict[str, Any] | None:
              "--json", "conclusion,status,createdAt,databaseId,url"],
             capture_output=True, text=True, timeout=30,
         )
-        runs = json.loads(out.stdout or "[]")
-    except Exception:
-        return None
+        if out.returncode != 0:
+            raise RunQueryError(" ".join(out.stderr.split())[:200]
+                                or f"gh exited {out.returncode}")
+        runs = json.loads(out.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise RunQueryError(f"{type(exc).__name__}: {exc}"[:200]) from exc
     return runs[0] if runs else None
 
 
@@ -224,7 +233,11 @@ def main(argv: list[str] | None = None) -> int:
     sys.path.insert(0, str(HEART_HOME))
     from heart import state, validate
 
-    decision = decide(validate.load(), _read_json(SIDECAR), latest_run())
+    try:
+        decision = decide(validate.load(), _read_json(SIDECAR), latest_run())
+    except RunQueryError as exc:
+        # The stored report stands, with its own age; only the refresh is lost.
+        decision = {"action": f"runs UNAVAILABLE ({exc})"}
     action = decision.get("action")
     ingested: dict[str, Any] | None = None
 
@@ -271,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
         glyph, label = glyph_ok(), c_ok(f"validation report current ({action})")
     elif action == "in-progress":
         glyph, label = glyph_warn(), c_warn(f"rehearsal run {label_id} in progress")
-    else:  # no-runs / artifact-unavailable
+    else:  # no-runs / artifact-unavailable / runs UNAVAILABLE
         glyph, label = glyph_warn(), c_warn(action or "unknown")
     print(f"{glyph} {c_info('release_run')} {label} {c_meta(str(decision.get('url') or ''))}")
     return 0
