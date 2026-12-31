@@ -92,6 +92,42 @@ def test_known_adverse_evidence_survives_a_failed_fetch(check):
     assert _verdict(_snapshot(side))["red_reasons"] == ["RepoA: 1 commit(s) behind origin"]
 
 
+# --- no upstream configured ---------------------------------------------------
+def test_main_without_an_upstream_is_compared_with_origin_main(check):
+    """Really behind is RED, though it used to read 0 behind and green."""
+    _git(check.clone, "branch", "--unset-upstream")
+    side, line = check()
+    assert (side["behind"], side["ahead"], side["upstream"]) == (0, 0, "origin/main")
+    assert "error" not in side and "✓" in line
+    for _ in range(2):
+        _git(check.origin, "commit", "--allow-empty", "-qm", "next")
+    side, line = check()
+    assert side["behind"] == 2 and "error" not in side and "behind=2" in line
+    assert _verdict(_snapshot(side))["red_reasons"] == ["RepoA: 2 commit(s) behind origin"]
+
+
+def test_main_without_an_upstream_still_reports_a_failed_fetch(check):
+    _git(check.clone, "branch", "--unset-upstream")
+    side, line = check("fetch")
+    assert side["behind"] is None and side["error"] == "git fetch failed" and "UNREAD" in line
+
+
+def test_main_with_nothing_to_compare_with_is_unread(check):
+    _git(check.clone, "remote", "remove", "origin")
+    side, line = check()
+    assert side["behind"] is None and side["ahead"] is None and "UNREAD" in line
+    assert side["error"] == "no upstream and no origin/main to compare with; git fetch failed"
+    assert "lib_behind:RepoA" in _verdict(_snapshot(side))["unobserved"]
+
+
+def test_a_task_branch_without_an_upstream_is_reported_as_the_branch(check):
+    """Nothing to be behind: no count, no failed read, and the branch is RED."""
+    _git(check.clone, "checkout", "-q", "-b", "task", "--no-track")
+    side, _ = check()
+    assert side["behind"] is None and side["ahead"] is None and "error" not in side
+    assert _verdict(_snapshot(side))["red_reasons"] == ["RepoA: on branch task (not main)"]
+
+
 # --- consumers ---------------------------------------------------------------
 def _snapshot(side):
     ts = NOW.isoformat()

@@ -77,7 +77,8 @@ back to grey after 48 h (`DEVBOX_FRESH_SECONDS`).
 
 - **repo_state** (`checks/repo_state.sh`) — branch / dirty (real vs generated) /
   ahead / behind, per repo. RED when a library is off `main`, has uncommitted
-  source, or is behind origin. A git read that fails leaves its count null, is
+  source, or is behind origin (its upstream; `origin/main` when `main` has
+  none). A git read that fails leaves its count null, is
   named in `error`, shows grey and is listed in `na_reasons`; it does not move
   the verdict.
 - **ci_status** (`checks/ci_status.sh`) — latest CI conclusion per repo via

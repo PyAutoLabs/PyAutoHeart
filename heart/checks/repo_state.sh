@@ -41,6 +41,18 @@ check_one_repo() {
   local fetched=1
   git -C "$repo_path" fetch --quiet origin 2>/dev/null || fetched=0
 
+  # `main` is judged against origin/main even when no upstream is configured (or
+  # the configured one is gone). Any other branch without one has nothing to be
+  # behind: its counts are null, and the branch itself is what gets reported.
+  if [[ -z "$upstream" && "$branch" == "main" ]]; then
+    if git -C "$repo_path" rev-parse --verify --quiet refs/remotes/origin/main >/dev/null 2>&1; then
+      upstream="origin/main"
+    else
+      read_error+="${read_error:+; }no upstream and no origin/main to compare with"
+      [[ "$fetched" -eq 0 ]] && read_error+="; git fetch failed"
+    fi
+  fi
+
   if [[ -n "$upstream" ]]; then
     local counts
     if counts="$(git -C "$repo_path" rev-list --left-right --count "$upstream"...HEAD 2>/dev/null)"; then
@@ -56,7 +68,7 @@ check_one_repo() {
       read_error+="${read_error:+; }git rev-list against $upstream failed"
     fi
   else
-    behind="0"; ahead="0"
+    behind=""; ahead=""
   fi
 
   local ts
