@@ -12,7 +12,8 @@
 # A repo with no `no_run.yaml` is passed `--missing` and recorded as
 # `present: false`. That is honest data, not an error: at least one
 # workspace_test repo genuinely has no such file, and inventing an empty census
-# for it would read as "nothing skipped here".
+# for it would read as "nothing skipped here". A read that FAILED (anything but a
+# 404) also records `error`, and shows as unread.
 #
 # Only the groups that HAVE a no_run.yaml are polled (workspaces,
 # workspaces_test, howto) — asking a library for one would manufacture a repo
@@ -98,14 +99,19 @@ census_one_repo() {
 
   if [[ $rc -ne 0 || -z "$body" ]]; then
     # A 404 is the expected "this repo has none"; anything else is a query we
-    # could not make, which is worth a log line even though the census row is
-    # the same honest `present: false`.
-    if ! grep -qi '404\|not found' "$err"; then
-      heart_log WARN "$(c_warn "no_run_census: $name fetch failed: $(tr '\n' ' ' <"$err" | cut -c1-160)")"
+    # could not make, and the row says so instead of reading "nothing skipped".
+    local fetch_error=""
+    if [[ $rc -ne 0 ]] && ! grep -qi 'HTTP 404' "$err"; then
+      fetch_error="$(tr '\n' ' ' <"$err" | cut -c1-160)"
+      [[ -z "${fetch_error// }" ]] && fetch_error="gh api exited $rc"
+      heart_log WARN "$(c_warn "no_run_census: $name fetch failed: $fetch_error")"
+    elif [[ $rc -eq 0 && -n "$raw" ]]; then
+      fetch_error="no_run.yaml content did not decode"
     fi
     rm -f "$err"
     PYTHONPATH="$HEART_HOME" python3 -m heart.checks.no_run_census \
       --name "$name" --group "$group" --ts "$ts" --missing \
+      --fetch-error="$fetch_error" \
       --out "$HEART_PER_REPO_DIR/$name.no_run_census.json" </dev/null
     return 0
   fi

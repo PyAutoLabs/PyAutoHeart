@@ -261,7 +261,8 @@ def assess(board, snapshot, *, devbox=None, now=None, repos=None, families=None)
         na_reason = None
         if family == "no_run_census" and isinstance(data, dict):
             totals = data.get("totals") or {}
-            if totals.get("permanent") and not totals.get("slow") and not totals.get("needs_fix"):
+            if (totals.get("permanent") and not totals.get("slow") and not totals.get("needs_fix")
+                    and not data.get("errors")):
                 na_reason = "Only permanent exclusions by design; no repairable skips"
         if family in {"script_timing", "unit_test_timing", "workspace_testmode_timing"} and isinstance(data, dict):
             if not any(data.get(k) for k in ("green_count", "red_count", "yellow_count")):

@@ -207,9 +207,11 @@ def build_sidecar(
     measurements: list[dict[str, Any]] | None = None,
     now: datetime.datetime | None = None,
     retime_skips: list[dict[str, str]] | None = None,
-    retime_error: str = "",
+    retime_error: str = "", error: str = "",
 ) -> dict[str, Any]:
-    """One repo's census sidecar. ``present=False`` => no ``no_run.yaml`` at all.
+    """One repo's census sidecar. ``present=False`` => no ``no_run.yaml`` at all,
+    unless ``error`` says why the file could not be read: then its zero counts
+    are not a census, and every surface shows the repo as unread.
 
     ``measurements`` are this repo's weekly re-time rows
     (``no_run_retime.read_measurements``), ``retime_skips`` the run's own drops
@@ -231,6 +233,7 @@ def build_sidecar(
         "rows": rows,
         "ts": ts,
         **({"retime_error": retime_error} if retime_error else {}),
+        **({"error": error} if error else {}),
     }
 
 
@@ -245,8 +248,8 @@ def aggregate(sidecars: list[dict[str, Any]], ts: str) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     totals = {"slow": 0, "needs_fix": 0, "permanent": 0, "unmeasured_slow": 0,
               "repos": 0, "repos_present": 0}
-    # A re-time artifact we could not fetch, the way smoke_timings reports a
-    # fetch it could not make: the monitoring walker reads `errors` as grey.
+    # A no_run.yaml or re-time artifact we could not fetch, the way smoke_timings
+    # reports a fetch it could not make: the monitoring walker reads `errors` as grey.
     errors: list[dict[str, str]] = []
 
     for side in sorted(sidecars, key=lambda s: str(s.get("name") or "")):
@@ -268,7 +271,10 @@ def aggregate(sidecars: list[dict[str, Any]], ts: str) -> dict[str, Any]:
             "unmeasured_slow": int(side.get("unmeasured_slow") or 0),
             **({"retime_error": str(side["retime_error"])}
                if side.get("retime_error") else {}),
+            **({"error": str(side["error"])} if side.get("error") else {}),
         })
+        if side.get("error"):
+            errors.append({"repo": repo, "error": str(side["error"])})
         if side.get("retime_error"):
             errors.append({"repo": repo, "error": str(side["retime_error"])})
         # Only the actionable tiers travel into the rollup; the permanent bulk
@@ -303,6 +309,8 @@ def repo_summary_line(sidecar: dict[str, Any]) -> str:
     from heart.heart_color import c_info, c_meta, c_ok, c_warn, glyph_info, glyph_ok, glyph_warn
 
     name = sidecar.get("name", "?")
+    if sidecar.get("error"):
+        return f"{glyph_warn()} {c_info(name)} {c_warn('no_run.yaml UNAVAILABLE')} {c_meta(sidecar['error'])}"
     if not sidecar.get("present"):
         return f"{glyph_info()} {c_info(name)} {c_meta('no no_run.yaml')}"
     unmeasured = int(sidecar.get("unmeasured_slow") or 0)
@@ -323,8 +331,10 @@ def summary_line(rollup: dict[str, Any]) -> str:
     needs_fix = int(t.get("needs_fix") or 0)
     body = (f"{t.get('slow', 0)} SLOW ({unmeasured} unmeasured) / "
             f"{needs_fix} NEEDS_FIX / {t.get('permanent', 0)} permanent")
-    tail = c_meta(f"across {t.get('repos_present', 0)} workspaces")
-    if unmeasured or needs_fix:
+    unread = sum(1 for r in rollup.get("repos") or [] if r.get("error"))
+    tail = c_meta(f"across {t.get('repos_present', 0)} workspaces"
+                  + (f", {unread} unread" if unread else ""))
+    if unmeasured or needs_fix or unread:
         return f"{glyph_warn()} {c_info('no_run_census:')} {c_warn(body)} {tail}"
     return f"{glyph_ok()} {c_info('no_run_census:')} {c_ok(body)} {tail}"
 
@@ -347,6 +357,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--missing", action="store_true",
                     help="this repo has no config/build/no_run.yaml (honest data, not an error)")
+    ap.add_argument("--fetch-error", default="",
+                    help="why no_run.yaml could not be read; with --missing, recorded "
+                         "instead of a repo that has none")
     ap.add_argument("--per-repo-dir", default="",
                     help="where the sidecars live (default: $HEART_STATE_DIR/per-repo)")
     ap.add_argument("--retime-listing", default="",
@@ -395,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
             retime_error = ""
     sidecar = build_sidecar(ns.name, ns.group, text, ts, present=not ns.missing,
                             measurements=measurements, retime_skips=skips,
-                            retime_error=retime_error)
+                            retime_error=retime_error, error=ns.fetch_error)
     _write(Path(ns.out), sidecar)
     print(repo_summary_line(sidecar))
     return 0
