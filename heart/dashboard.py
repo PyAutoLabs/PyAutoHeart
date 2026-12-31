@@ -822,6 +822,7 @@ def build_board(
             dirty = wt.get("dirty", []) or []
             canonical = wt.get("canonical_dirty", []) or []
             parked = wt.get("parked", []) or []
+            unread = wt.get("errors", []) or []
             if dirty or missing:
                 st = FAIL
                 summary = f"{len(orphans)} orphan / {len(missing)} missing / {len(dirty)} dirty"
@@ -830,13 +831,16 @@ def build_board(
                 # task drift — a caution with its own label, never a red.
                 bits = []
                 if orphans:
-                    bits.append(f"{len(orphans)} orphan dir(s) (clean)")
+                    bits.append(f"{len(orphans)} orphan dir(s)" + ("" if unread else " (clean)"))
                 if canonical:
                     bits.append(f"{len(canonical)} canonical checkout(s) dirty")
                 st, summary = WARN, " / ".join(bits)
             else:
-                st = OK
-                summary = "no drift" + (f" ({len(parked)} parked)" if parked else "")
+                st = UNOBS if unread else OK
+                summary = ("no drift seen" if unread else "no drift") + (
+                    f" ({len(parked)} parked)" if parked else "")
+            if unread:
+                summary += f" / {len(unread)} checkout(s) could not be read"
             details = [
                 f"{d.get('worktree')}/{d.get('repo')}: {d.get('dirty_files')} dirty"
                 for d in dirty[:5]
@@ -869,6 +873,8 @@ def build_board(
                                                "preserve user edits and obtain approval before cleanup."}})
             # Local details are uncapped; publication still scrubs private paths.
             details = [f"{e['subject']}: {e['reason']}" for e in entries]
+            details += [f"{'/'.join(str(u[k]) for k in ('worktree', 'repo') if u.get(k))}: "
+                        f"{u.get('error')}; it may hold uncommitted files" for u in unread]
             # Report-only: a lagging shared Mind checkout is a detail line, never
             # an entry or a status change (shift-reliability phase 2).
             details += mind_checkout_lag.describe(wt.get("mind_checkout_lag"))

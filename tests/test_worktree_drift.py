@@ -169,3 +169,53 @@ def test_tilde_claims_are_expanded(tmp_path, monkeypatch):
     out = wd.scan(tmp_path / "Code" / "wt-root", active, tmp_path / "parked.md")
     assert out["missing"] == []
     assert out["orphans"] == []
+
+
+# --- a git status that failed is not a clean worktree -------------------------
+def _unread_scan(tmp_path):
+    """An orphan task worktree whose repo git cannot read (a broken .git file)."""
+    repo = tmp_path / "wt-root" / "task-a" / "RepoA"
+    repo.mkdir(parents=True)
+    (repo / ".git").write_text("gitdir: /nonexistent/worktrees/RepoA\n")
+    (repo / "work.py").write_text("x = 1\n")
+    active = _registry(tmp_path / "active.md", {"task-a": str(tmp_path / "wt-root" / "task-a")})
+    return wd.scan(tmp_path / "wt-root", active, tmp_path / "parked.md")
+
+
+def test_an_unreadable_worktree_is_an_error_not_clean(tmp_path):
+    out = _unread_scan(tmp_path)
+    assert out["dirty"] == []
+    assert out["errors"] == [
+        {"worktree": "task-a", "repo": "RepoA", "error": "git status failed"}]
+
+
+def test_a_readable_tree_reports_no_errors_key(tmp_path):
+    _git_repo(tmp_path / "wt-root" / "task-a" / "RepoA")
+    assert "errors" not in wd.scan(tmp_path / "wt-root", tmp_path / "a.md", tmp_path / "p.md")
+
+
+def test_the_board_shows_an_unread_worktree_grey_and_never_clean(tmp_path, monkeypatch, capsys):
+    import datetime
+
+    from heart import dashboard, fix, monitoring
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    drift = {**_unread_scan(tmp_path), "ts": now.isoformat()}
+    snapshot = {"ts": now.isoformat(), "repos": {}, "worktree_drift": drift}
+
+    def section(snap):
+        board = dashboard.build_board(snap, {"verdict": "green"}, now=now)
+        return board, next(s for s in board.sections if s.key == "worktree_drift")
+
+    board, sec = section(snapshot)
+    assert sec.state == dashboard.UNOBS and "1 checkout(s) could not be read" in sec.summary
+    assert any("may hold uncommitted files" in d for d in sec.details)
+    checks = monitoring.assess(board, snapshot, now=now, families=["worktree_drift"], repos=[])["checks"]
+    assert {c["status"] for c in checks if c["family"] == "worktree_drift"} == {"grey"}
+
+    # An orphan is offered for cleanup: never as "(clean)" beside an unread one.
+    drift["orphans"] = [{"path": "/x/task-a"}]
+    assert "(clean)" not in section(snapshot)[1].summary
+    monkeypatch.setattr(fix.state, "load", lambda: snapshot)
+    assert fix.fix_drift() == 0
+    assert "do not remove" in capsys.readouterr().out

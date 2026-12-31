@@ -102,6 +102,11 @@ def fix_drift() -> int:
     for d in dirty[:20]:
         print(f"  - {d.get('worktree')}/{d.get('repo')}: {d.get('dirty_files')} dirty files")
     print()
+    if wt.get("errors"):
+        print("## Could not be read (may hold uncommitted files; do not remove)")
+        for u in wt["errors"][:20]:
+            print(f"  - {u.get('worktree') or 'canonical'}/{u.get('repo')}: {u.get('error')}")
+        print()
     print(
         "Decide for each orphan/missing/dirty entry whether to commit, "
         "stash, or remove via `worktree_remove`. Show me the plan before "
