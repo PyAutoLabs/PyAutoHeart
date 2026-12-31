@@ -108,29 +108,41 @@ def build_sidecar(
     name: str,
     group: str,
     branch: str,
-    ahead: int,
-    behind: int,
+    ahead: int | None,
+    behind: int | None,
     upstream: str,
     ts: str,
-    porcelain_lines: list[str],
+    porcelain_lines: list[str] | None,
     noise_globs: list[str],
+    error: str = "",
 ) -> dict[str, Any]:
-    real, noise = classify_dirty(porcelain_lines, noise_globs)
+    """One repo's sidecar. ``error`` names the git read that failed; the count it
+    would have given is ``None``, as every dirty count is when ``porcelain_lines``
+    is ``None`` (``git status`` failed): unread, never 0."""
+    unread = porcelain_lines is None
+    real, noise = classify_dirty(porcelain_lines or [], noise_globs)
     return {
         "name": name,
         "group": group,
         "present": True,
         "branch": branch,
-        "dirty_files": len(real) + len(noise),  # total, kept for back-compat
-        "dirty_real": len(real),
-        "dirty_noise": len(noise),
+        # total, kept for back-compat
+        "dirty_files": None if unread else len(real) + len(noise),
+        "dirty_real": None if unread else len(real),
+        "dirty_noise": None if unread else len(noise),
         "real_files": real[:MAX_LISTED],
         "noise_files": noise[:MAX_LISTED],
         "ahead": ahead,
         "behind": behind,
         "upstream": upstream,
         "ts": ts,
+        **({"error": error} if error else {}),
     }
+
+
+def _count(value: str) -> int | None:
+    """An ``--ahead``/``--behind`` value; empty means the caller could not read it."""
+    return int(value) if value.strip() else None
 
 
 def run_batch(in_dir: Path, real_out: Path, config: str) -> int:
@@ -159,8 +171,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--name")
     ap.add_argument("--group", default="")
     ap.add_argument("--branch", default="")
-    ap.add_argument("--ahead", type=int, default=0)
-    ap.add_argument("--behind", type=int, default=0)
+    ap.add_argument("--ahead", type=_count, default=0)
+    ap.add_argument("--behind", type=_count, default=0)
+    ap.add_argument("--error", default="", help="which git read failed, if one did")
+    ap.add_argument("--status-unread", action="store_true",
+                    help="git status failed: the dirty counts are unknown, not 0")
     ap.add_argument("--upstream", default="")
     ap.add_argument("--ts", default="")
     ap.add_argument("--out", help="sidecar JSON path to write")
@@ -188,11 +203,12 @@ def main(argv: list[str] | None = None) -> int:
         behind=ns.behind,
         upstream=ns.upstream,
         ts=ts,
-        porcelain_lines=porcelain_lines,
+        porcelain_lines=None if ns.status_unread else porcelain_lines,
         noise_globs=noise_globs,
+        error=ns.error,
     )
     state.atomic_write_json(Path(ns.out), sidecar)
-    print(f"{sidecar['dirty_real']} {sidecar['dirty_noise']}")
+    print(f"{sidecar['dirty_real'] or 0} {sidecar['dirty_noise'] or 0}")
     return 0
 
 

@@ -121,6 +121,10 @@ def fix_dirty(repo: str) -> int:
     real = rs.get("real_files", []) or []
     noise = rs.get("noise_files", []) or []
     branch = rs.get("branch")
+    if rs.get("dirty_real", 0) is None:
+        print(c_fail(f"'{repo}': {rs.get('error') or 'git status failed'}; its dirty files "
+                     "are unknown. Fix the checkout, then run pyauto-heart tick"), file=sys.stderr)
+        return 2
     if not real and not noise and branch in (None, "", "main"):
         print(c_ok(f"'{repo}' has no dirty files"), file=sys.stderr)
         return 0

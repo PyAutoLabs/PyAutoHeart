@@ -316,7 +316,8 @@ def assess(board, snapshot, *, devbox=None, now=None, repos=None, families=None)
                 observed = observed and "open_count" in obs
             add(family, name, "green" if observed else "grey", "Observed" if observed else "Observation missing or unavailable",
                 observed_at=obs.get("ts"), identity=f"{family}:{name}:coverage")
-            if family == "repo_state" and observed:
+            # A failed read makes the repo grey; what another read did find stands.
+            if family == "repo_state" and isinstance(obs, dict) and obs.get("branch"):
                 for key in ("dirty_real", "behind", "ahead"):
                     if obs.get(key):
                         add(family, name + ":" + key, "yellow", f"{key}: {obs[key]}", observed_at=obs.get("ts"), evidence=obs)

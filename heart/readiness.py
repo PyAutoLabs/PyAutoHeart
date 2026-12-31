@@ -72,9 +72,9 @@ workspaces' ``main``. Keeping evidence gaps in their own tier is what makes
 GREEN reachable in steady state and keeps YELLOW meaning "something is
 actually wrong" instead of training ack-fatigue.
 
-Under either profile ``na_reasons`` also names the repos whose open PRs could
-not be read. An old open PR is YELLOW, but the failed read is only said: it
-blocks nothing.
+Under either profile ``na_reasons`` also names the repos whose open PRs, and the
+libraries whose checkout, could not be read. An old open PR is YELLOW and a dirty
+or lagging library is RED, but the failed read is only said: it blocks nothing.
 
 **The development-ship gate** (``--dev --repos A,B``; ``dev_ship``; human
 ruling 2026-11-12, PyAutoHeart#340) answers a different question from the
@@ -509,6 +509,7 @@ def compute(
             add_stale(msg, key, *subject, **evidence)
 
     # --- library gates (RED) ---
+    checkouts_unread: list[str] = []
     for lib in libs:
         body = repos.get(lib)
         if not isinstance(body, dict) or not body:
@@ -532,10 +533,15 @@ def compute(
         rs = body.get("repo_state", {}) or {}
         if not rs.get("branch"):
             cannot_judge("lib_branch", lib)
-        if "dirty_real" not in rs and "dirty_files" not in rs:
+        # Null is a git read that FAILED (repo_state ``error``). It is not a
+        # tier: today such a library passes these two gates, and holding a
+        # release on it is a human's ruling. It is said, in ``na_reasons``.
+        if rs.get("dirty_real", rs.get("dirty_files")) is None:
             cannot_judge("lib_dirty", lib)
-        if "behind" not in rs or rs.get("upstream") == "":
+        if rs.get("behind") is None or rs.get("upstream") == "":
             cannot_judge("lib_behind", lib)
+        if rs.get("error"):
+            checkouts_unread.append(f"{lib} ({rs['error']})")
         branch = rs.get("branch")
         if branch and branch != "main":
             repo_red(lib, "lib_branch", f"{lib}: on branch {branch} (not main)",
@@ -548,6 +554,11 @@ def compute(
         if behind > 0:
             repo_red(lib, "lib_behind", f"{lib}: {behind} commit(s) behind origin",
                      evidence_ts=rs.get("ts"))
+
+    if checkouts_unread:
+        na.append(f"checkout state could not be fully read for {len(checkouts_unread)} "
+                  "library(ies), so uncommitted or missing commits may be unseen (never gates): "
+                  + ", ".join(checkouts_unread))
 
     # --- workspace CI gate (RED) ---
     # Gate each gated workspace/howto repo on the conclusion of its REQUIRED

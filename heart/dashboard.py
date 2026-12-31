@@ -579,7 +579,8 @@ def _repo_remedy(name: str, key: str) -> dict | None:
 
 #: Entry key of a read that was tried and failed -> what a summary calls it.
 PRS_UNREAD = "open_prs_unavailable"
-UNREAD_READS = {PRS_UNREAD: "open PRs"}
+CHECKOUT_UNREAD = "repo_state_unavailable"
+UNREAD_READS = {PRS_UNREAD: "open PRs", CHECKOUT_UNREAD: "checkout state"}
 
 
 def _unread_summary(entries: Sequence[dict]) -> str:
@@ -658,6 +659,9 @@ def _repo_entries(name: str, body: dict, *, unobserved: Sequence[str],
             findings.append(("ahead", f"ahead={rs['ahead']} commit(s)"))
         for key, reason in findings:
             add(key, reason, WARN, "local checkout", action=_repo_remedy(name, key))
+        if rs.get("error"):
+            add(CHECKOUT_UNREAD, f"checkout state unread ({rs['error']})", UNOBS,
+                "local checkout", evidence=rs["error"])
 
     pr = body.get("open_prs") or {}
     if pr.get("error"):
