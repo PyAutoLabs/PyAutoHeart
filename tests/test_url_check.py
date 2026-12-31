@@ -6,6 +6,7 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 SCRIPT = Path(__file__).resolve().parent.parent / "heart" / "checks" / "url_check.sh"
@@ -144,15 +145,21 @@ def test_latest_release_colab_url_passes(tmp_path):
 
 # --- a file grep could not read is not a clean one ---------------------------
 def _unreadable(directory):
-    """A dangling link grep -R cannot follow (chmod does not stop root)."""
-    (directory / "gone.md").symlink_to(directory / "nowhere.md")
+    """A link to itself: grep cannot open it (chmod does not stop root)."""
+    (directory / "loop.md").symlink_to(directory / "loop.md")
 
 
 def test_an_unread_file_is_not_a_clean_exit(tmp_path):
     _unreadable(tmp_path)
     result = run(tmp_path)
     assert result.returncode == 3
-    assert result.stdout.count("NOT SCANNED:") == 1 and "gone.md" in result.stdout
+    assert result.stdout.count("NOT SCANNED:") == 1 and "loop.md" in result.stdout
+
+
+def test_a_dangling_link_hides_no_url_and_stays_clean(tmp_path):
+    (tmp_path / "gone.md").symlink_to(tmp_path / "nowhere.md")
+    result = run(tmp_path)
+    assert (result.returncode, result.stdout) == (0, "")
 
 
 def test_a_real_match_still_exits_one_beside_an_unread_file(tmp_path):
@@ -218,8 +225,10 @@ def _central_sweep(tmp_path, clone):
     return out.read_text().strip(), body.read_text(), named
 
 
-def test_the_central_sweep_does_not_call_a_failed_clone_clean(tmp_path):
-    status, body, steps = _central_sweep(tmp_path, "exit 128")
+@pytest.mark.parametrize("clone", [
+    "exit 128", 'mkdir -p "${@: -1}/.git"; exit 128'])     # no tree; a failed checkout
+def test_the_central_sweep_does_not_call_a_failed_clone_clean(tmp_path, clone):
+    status, body, steps = _central_sweep(tmp_path, clone)
     assert status == "status=unread" and "clone failed" in body and "clean" not in body
     assert steps["Open or update the [url-check] issue"]["if"].endswith("== 'red'")
     assert steps["Close the [url-check] issue when clean"]["if"].endswith("== 'green'")
@@ -231,5 +240,5 @@ def test_the_central_sweep_is_still_green_on_a_clean_clone(tmp_path):
 
 def test_the_central_sweep_does_not_call_an_unscanned_file_clean(tmp_path):
     status, body, _ = _central_sweep(
-        tmp_path, 'mkdir -p "${@: -1}"; ln -s nowhere "${@: -1}/gone.md"')
+        tmp_path, 'mkdir -p "${@: -1}"; ln -s loop.md "${@: -1}/loop.md"')
     assert status == "status=unread" and "NOT SCANNED" in body

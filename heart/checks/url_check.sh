@@ -66,12 +66,19 @@ trap 'rm -f "$grep_err"' EXIT
 for entry in "${ENTRIES[@]}"; do
   pattern="${entry%%|||*}"
   label="${entry##*|||}"
-  matches=$(grep -REn \
+  matches=$(LC_MESSAGES=C grep -REn \
     --include='*.rst' --include='*.md' --include='*.ipynb' --include='*.py' \
     "$pattern" "$DIR" 2>"$grep_err")
   # grep: 0 matched, 1 no match, 2 or more an error (it still prints matches).
   if [ "$?" -gt 1 ]; then
-    not_scanned+="$(sort -u "$grep_err")"$'\n'
+    while IFS= read -r line; do
+      # A dangling symlink has no text to hold a URL: nothing was missed.
+      if [[ "$line" == "grep: "*": No such file or directory" ]]; then
+        path="${line#grep: }"; path="${path%: No such file or directory}"
+        [[ -L "$path" && ! -e "$path" ]] && continue
+      fi
+      not_scanned+="$line"$'\n'
+    done < "$grep_err"
   fi
   if [ -n "$matches" ]; then
     found=1
