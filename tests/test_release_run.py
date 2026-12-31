@@ -381,7 +381,8 @@ def test_a_refused_or_garbled_run_list_is_unavailable_not_no_runs(monkeypatch, c
     ingests = []
     monkeypatch.setattr(validate, "load", lambda: None)
     monkeypatch.setattr(validate, "run", lambda *a, **k: ingests.append(a))
-    for reply in ((1, "", "HTTP 403: refused"), (1, "[]", "HTTP 502"), (0, "", ""), (0, "<html>", "")):
+    for reply in ((1, "", "HTTP 403: refused"), (1, "[]", "HTTP 502"), (0, "", ""), (0, "<html>", ""),
+                  (0, '{"message": "refused"}', ""), (0, '["x"]', "")):
         _gh(monkeypatch, *reply)
         assert rr.main([]) == 0
         line = capsys.readouterr().out

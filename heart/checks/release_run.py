@@ -106,6 +106,8 @@ def latest_run() -> dict[str, Any] | None:
             raise RunQueryError(" ".join(out.stderr.split())[:200]
                                 or f"gh exited {out.returncode}")
         runs = json.loads(out.stdout)
+        if not isinstance(runs, list) or not all(isinstance(r, dict) for r in runs):
+            raise RunQueryError("gh did not return a list of runs")
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise RunQueryError(f"{type(exc).__name__}: {exc}"[:200]) from exc
     return runs[0] if runs else None
