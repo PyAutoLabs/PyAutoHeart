@@ -345,8 +345,12 @@ jobs:
 
           for d in evidence("ci_status", "CI"):
               if not d.get("conclusion") and d.get("status"):
-                  # Not finished is not green, and not red either. (No status at
-                  # all is a repo with no runs on main: nothing to wait for.)
+                  # Not finished is not green, and not red either. `rollup` in
+                  # heart/checks/ci_status.py also says "in_progress" when a
+                  # workflow the group requires has no run on main, or its green
+                  # run is on an older commit: that stays unread until it runs
+                  # on HEAD. Only a repo whose group requires no workflow can
+                  # have no status at all: no runs on main, nothing to wait for.
                   unread.append(f"- {d['name']}: CI has no conclusion yet ({d['status']})")
               elif d.get("conclusion") not in (None, "", "success"):
                   line = f"- **{d['name']}**: CI {d.get('conclusion')} ({d.get('workflow','?')})"
