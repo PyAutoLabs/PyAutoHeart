@@ -129,6 +129,17 @@ def test_the_board_shows_an_unread_repo_grey(tmp_path):
         assert text in dashboard.render(snapshot, _verdict(snapshot), {}, fmt=fmt, now=NOW)
 
 
+def test_the_other_repositories_row_says_why_it_is_grey(tmp_path):
+    side, _ = _refused(tmp_path)
+    snapshot = _snapshot(side)
+    snapshot["repos"]["RepoA"]["ci_status"]["group"] = "organism"
+    snapshot["repos"]["RepoA"]["repo_state"]["group"] = "organism"
+    board = dashboard.build_board(snapshot, _verdict(snapshot), now=NOW)
+    section = next(s for s in board.sections if s.key == "other_repositories")
+    assert section.state == dashboard.UNOBS
+    assert section.summary == "1 repos, open PRs unread for 1"
+
+
 def test_a_failed_read_never_hides_a_worse_state(tmp_path):
     side, _ = _refused(tmp_path)
     snapshot = _snapshot(side)
@@ -162,17 +173,28 @@ def _workflow_steps():
     return {s.get("name"): s for s in job["heart-health"]["steps"]}
 
 
-def _classify(tmp_path, *sidecars):
+CI_OK = {"conclusion": "success", "error": ""}
+NO_PRS = {"open_count": 0, "max_age_days": 0, "error": ""}
+
+
+def _classify(tmp_path, repos):
+    """Run the workflow step over ``{repo: {kind: sidecar}}``, all of them polled."""
     per_repo = tmp_path / "state" / "per-repo"
     per_repo.mkdir(parents=True, exist_ok=True)
-    for kind, body in sidecars:
-        (per_repo / f"{body['name']}.{kind}.json").write_text(json.dumps(body))
+    (tmp_path / "config").mkdir(exist_ok=True)
+    (tmp_path / "config" / "repos.yaml").write_text(yaml.safe_dump(
+        {"repos": {"groupA": [{"owner": "OwnerX", "name": n} for n in repos]}}))
+    for old in (*per_repo.iterdir(), tmp_path / "out"):
+        old.unlink(missing_ok=True)
+    for name, kinds in repos.items():
+        for kind, body in kinds.items():
+            (per_repo / f"{name}.{kind}.json").write_text(json.dumps({**body, "name": name}))
     script = _workflow_steps()["Classify results (alerting channel)"]["run"]
     body = tmp_path / "body.md"
     out = tmp_path / "out"
     proc = subprocess.run(
         ["bash", "-c", script.replace("/tmp/heart_health_body.md", str(body))],
-        capture_output=True, text=True,
+        capture_output=True, text=True, cwd=tmp_path,
         env={**os.environ, "HEART_STATE_DIR": str(tmp_path / "state"), "GITHUB_OUTPUT": str(out)})
     assert proc.returncode == 0, proc.stderr
     return out.read_text().strip(), body.read_text()
@@ -180,8 +202,10 @@ def _classify(tmp_path, *sidecars):
 
 def test_unread_repos_do_not_report_all_green_or_close_the_issue(tmp_path):
     side, _ = _refused(tmp_path)
-    status, body = _classify(tmp_path, ("open_prs", side), ("ci_status", {
-        "name": "RepoB", "conclusion": "", "status": "unavailable", "error": "HTTP 502"}))
+    status, body = _classify(tmp_path, {
+        "RepoA": {"ci_status": CI_OK, "open_prs": side},
+        "RepoB": {"ci_status": {"conclusion": "", "status": "unavailable", "error": "HTTP 502"},
+                  "open_prs": NO_PRS}})
     assert status == "status=unread"
     assert "All cloud checks green" not in body
     assert "RepoA: open PRs could not be read" in body and "RepoB: CI could not be read" in body
@@ -191,10 +215,42 @@ def test_unread_repos_do_not_report_all_green_or_close_the_issue(tmp_path):
     assert "!=" not in steps["Open or update [heart-health] tracking issue"]["if"]
 
 
+@pytest.mark.parametrize("kinds, said", [
+    ({}, "CI could not be read (the check left no record)"),
+    ({"ci_status": CI_OK}, "open PRs could not be read (the check left no record)"),
+    ({"open_prs": NO_PRS}, "CI could not be read (the check left no record)"),
+])
+def test_a_polled_repo_with_no_record_is_unread_not_green(tmp_path, kinds, said):
+    status, body = _classify(tmp_path, {
+        "RepoA": kinds, "RepoB": {"ci_status": CI_OK, "open_prs": NO_PRS}})
+    assert status == "status=unread" and f"RepoA: {said}" in body
+
+
+def test_a_truncated_record_is_unread(tmp_path):
+    good = {"ci_status": CI_OK, "open_prs": NO_PRS}
+    assert _classify(tmp_path, {"RepoA": good})[0] == "status=green"
+    script = _workflow_steps()["Classify results (alerting channel)"]["run"]
+    (tmp_path / "state" / "per-repo" / "RepoA.open_prs.json").write_text('{"open_c')
+    out = tmp_path / "out2"
+    subprocess.run(["bash", "-c", script.replace("/tmp/heart_health_body.md", str(tmp_path / "b"))],
+                   check=True, capture_output=True, cwd=tmp_path,
+                   env={**os.environ, "HEART_STATE_DIR": str(tmp_path / "state"),
+                        "GITHUB_OUTPUT": str(out)})
+    assert out.read_text().strip() == "status=unread"
+
+
+def test_the_classifier_reads_the_polled_roster_of_this_repo():
+    """The step's roster is the one `load_repos_yaml` polls: names, unique."""
+    groups = yaml.safe_load((ROOT / "config" / "repos.yaml").read_text())["repos"]
+    names = [e["name"] for group in groups.values() for e in group]
+    assert names and len(names) == len(set(names))
+
+
 def test_the_classifier_still_reports_green_and_red(tmp_path):
-    ok = ("ci_status", {"name": "RepoB", "conclusion": "success", "error": ""})
     zero, _ = _check(tmp_path, "echo '[]'")
-    assert _classify(tmp_path, ok, ("open_prs", zero))[0] == "status=green"
+    assert _classify(tmp_path, {"RepoB": {"ci_status": CI_OK, "open_prs": zero}})[0] == "status=green"
     old = {**zero, "open_count": 1, "max_age_days": 31}
-    (tmp_path / "out").unlink()
-    assert _classify(tmp_path, ok, ("open_prs", old))[0] == "status=red"
+    # A real finding outranks a gap elsewhere, and the gap is still listed.
+    status, body = _classify(tmp_path, {
+        "RepoA": {}, "RepoB": {"ci_status": CI_OK, "open_prs": old}})
+    assert status == "status=red" and "## ⚪ Not read" in body

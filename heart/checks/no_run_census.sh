@@ -13,7 +13,7 @@
 # `present: false`. That is honest data, not an error: at least one
 # workspace_test repo genuinely has no such file, and inventing an empty census
 # for it would read as "nothing skipped here". A read that FAILED (anything but a
-# 404) also records `error`, and shows as unread.
+# 404 from a repo we can otherwise read) also records `error`, and shows as unread.
 #
 # Only the groups that HAVE a no_run.yaml are polled (workspaces,
 # workspaces_test, howto) — asking a library for one would manufacture a repo
@@ -100,14 +100,21 @@ census_one_repo() {
   if [[ $rc -ne 0 || -z "$body" ]]; then
     # A 404 is the expected "this repo has none"; anything else is a query we
     # could not make, and the row says so instead of reading "nothing skipped".
+    # GitHub also answers 404 for a repo it will not show us, so a 404 counts
+    # only when the repo itself can be read (one call, only for these repos).
     local fetch_error=""
-    if [[ $rc -ne 0 ]] && ! grep -qi 'HTTP 404' "$err"; then
+    if [[ $rc -eq 0 && -n "$raw" ]]; then
+      fetch_error="no_run.yaml content did not decode"
+    elif [[ $rc -eq 0 ]]; then
+      fetch_error="gh returned no content for no_run.yaml (an empty reply or an empty file)"
+    elif ! grep -qi 'HTTP 404' "$err"; then
       fetch_error="$(tr '\n' ' ' <"$err" | cut -c1-160)"
       [[ -z "${fetch_error// }" ]] && fetch_error="gh api exited $rc"
-      heart_log WARN "$(c_warn "no_run_census: $name fetch failed: $fetch_error")"
-    elif [[ $rc -eq 0 && -n "$raw" ]]; then
-      fetch_error="no_run.yaml content did not decode"
+    elif [[ -z "$(gh api "repos/$owner_name" --jq '.full_name' 2>/dev/null)" ]]; then
+      fetch_error="HTTP 404, and the repository itself could not be read"
     fi
+    [[ -n "$fetch_error" ]] &&
+      heart_log WARN "$(c_warn "no_run_census: $name fetch failed: $fetch_error")"
     rm -f "$err"
     PYTHONPATH="$HEART_HOME" python3 -m heart.checks.no_run_census \
       --name "$name" --group "$group" --ts "$ts" --missing \

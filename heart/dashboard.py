@@ -577,8 +577,16 @@ def _repo_remedy(name: str, key: str) -> dict | None:
     return None
 
 
-#: Entry key of a repo whose open PRs could not be read (``open_prs`` ``error``).
+#: Entry key of a read that was tried and failed -> what a summary calls it.
 PRS_UNREAD = "open_prs_unavailable"
+UNREAD_READS = {PRS_UNREAD: "open PRs"}
+
+
+def _unread_summary(entries: Sequence[dict]) -> str:
+    """", open PRs unread for 3", or nothing: why a section is grey."""
+    counts = {what: sum(1 for e in entries if e["key"] == key)
+              for key, what in UNREAD_READS.items()}
+    return "".join(f", {what} unread for {n}" for what, n in counts.items() if n)
 
 
 def _row_state(entries: Sequence[dict]) -> str:
@@ -587,7 +595,7 @@ def _row_state(entries: Sequence[dict]) -> str:
     healthy repo grey, so "could not read" never adds up to green."""
     observed = [e["state"] for e in entries if e["state"] != UNOBS]
     state = _worst(observed) if observed else UNOBS
-    if state in (OK, INFO) and any(e["key"] == PRS_UNREAD for e in entries):
+    if state in (OK, INFO) and any(e["key"] in UNREAD_READS for e in entries):
         return UNOBS
     return state
 
@@ -701,11 +709,9 @@ def _repo_section(
         return None
     entries.sort(key=lambda e: ({FAIL: 0, WARN: 1, INFO: 2, UNOBS: 3, OK: 4}[e["state"]], e["id"]))
     n_bad = sum(1 for state, _, _ in rows if state in (FAIL, WARN))
-    n_unread = sum(1 for e in entries if e["key"] == PRS_UNREAD)
+    unread = _unread_summary(entries)
     summary = f"{len(rows)} repos" + (
-        f", {n_bad} need attention" if n_bad else "" if n_unread else " nominal")
-    if n_unread:
-        summary += f", open PRs unread for {n_unread}"
+        f", {n_bad} need attention" if n_bad else "" if unread else " nominal") + unread
     if n_bad:
         impacted = {e["subject"] for e in entries if e["affects_release"]}
         summary += f" · {len(impacted)} affect release"
@@ -797,7 +803,8 @@ def build_board(
     if other_entries:
         sections.append(Section("other_repositories", "Other monitored repositories",
                                 _worst(e["state"] for e in other_entries),
-                                f"{len({e['subject'] for e in other_entries})} repos",
+                                f"{len({e['subject'] for e in other_entries})} repos"
+                                + _unread_summary(other_entries),
                                 entries=other_entries))
 
     # Worktree drift ---------------------------------------------------------

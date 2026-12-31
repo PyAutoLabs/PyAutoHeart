@@ -318,24 +318,40 @@ jobs:
         id: classify
         run: |
           python3 - <<'PY'
-          import json, os, pathlib
+          import json, os, pathlib, yaml
           state = pathlib.Path(os.environ["HEART_STATE_DIR"]) / "per-repo"
           red, yellow, unread = [], [], []
-          for f in sorted(state.glob("*.ci_status.json")):
-              d = json.loads(f.read_text())
-              if d.get("error"):
-                  unread.append(f"- {d['name']}: CI could not be read ({d['error']})")
-              elif d.get("conclusion") not in (None, "", "success"):
+          # Every repo the checks poll, not every file they left: a repo with no
+          # sidecar is one nobody looked at, and that is not green.
+          polled = sorted(e["name"] for group in
+                          yaml.safe_load(open("config/repos.yaml"))["repos"].values()
+                          for e in group)
+          if not polled:
+              raise SystemExit("config/repos.yaml names no repo to classify")
+
+          def evidence(kind, label):
+              for name in polled:
+                  try:
+                      d = json.loads((state / f"{name}.{kind}.json").read_text())
+                      problem = "not a record" if not isinstance(d, dict) else d.get("error")
+                  except FileNotFoundError:
+                      problem = "the check left no record"
+                  except ValueError:
+                      problem = "the check left an unreadable record"
+                  if problem:
+                      unread.append(f"- {name}: {label} could not be read ({problem})")
+                  else:
+                      yield {**d, "name": name}
+
+          for d in evidence("ci_status", "CI"):
+              if d.get("conclusion") not in (None, "", "success"):
                   line = f"- **{d['name']}**: CI {d.get('conclusion')} ({d.get('workflow','?')})"
                   if d.get("url"):
                       line += f" — [failing run]({d['url']})"
                   red.append(line)
-          for f in sorted(state.glob("*.open_prs.json")):
-              d = json.loads(f.read_text())
+          for d in evidence("open_prs", "open PRs"):
               age = d.get("max_age_days") or 0
-              if d.get("error"):
-                  unread.append(f"- {d['name']}: open PRs could not be read ({d['error']})")
-              elif d.get("open_count", 0) and age >= 30:
+              if d.get("open_count", 0) and age >= 30:
                   red.append(f"- **{d['name']}**: open PR {age}d old (>30d)")
               elif d.get("open_count", 0) and age >= 7:
                   yellow.append(f"- {d['name']}: open PR {age}d old")
