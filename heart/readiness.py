@@ -72,6 +72,10 @@ workspaces' ``main``. Keeping evidence gaps in their own tier is what makes
 GREEN reachable in steady state and keeps YELLOW meaning "something is
 actually wrong" instead of training ack-fatigue.
 
+Under either profile ``na_reasons`` also names the repos whose open PRs, and the
+libraries whose checkout, could not be read. An old open PR is YELLOW and a dirty
+or lagging library is RED, but the failed read is only said: it blocks nothing.
+
 **The development-ship gate** (``--dev --repos A,B``; ``dev_ship``; human
 ruling 2026-11-12, PyAutoHeart#340) answers a different question from the
 release gate — "may this branch ship?", not "may ``main`` be published?":
@@ -505,6 +509,7 @@ def compute(
             add_stale(msg, key, *subject, **evidence)
 
     # --- library gates (RED) ---
+    checkouts_unread: list[str] = []
     for lib in libs:
         body = repos.get(lib)
         if not isinstance(body, dict) or not body:
@@ -528,10 +533,15 @@ def compute(
         rs = body.get("repo_state", {}) or {}
         if not rs.get("branch"):
             cannot_judge("lib_branch", lib)
-        if "dirty_real" not in rs and "dirty_files" not in rs:
+        # Null is a git read that FAILED (repo_state ``error``). It is not a
+        # tier: today such a library passes these two gates, and holding a
+        # release on it is a human's ruling. It is said, in ``na_reasons``.
+        if rs.get("dirty_real", rs.get("dirty_files")) is None:
             cannot_judge("lib_dirty", lib)
-        if "behind" not in rs or rs.get("upstream") == "":
+        if rs.get("behind") is None or rs.get("upstream") == "":
             cannot_judge("lib_behind", lib)
+        if rs.get("error"):
+            checkouts_unread.append(f"{lib} ({rs['error']})")
         branch = rs.get("branch")
         if branch and branch != "main":
             repo_red(lib, "lib_branch", f"{lib}: on branch {branch} (not main)",
@@ -544,6 +554,11 @@ def compute(
         if behind > 0:
             repo_red(lib, "lib_behind", f"{lib}: {behind} commit(s) behind origin",
                      evidence_ts=rs.get("ts"))
+
+    if checkouts_unread:
+        na.append(f"checkout state could not be fully read for {len(checkouts_unread)} "
+                  "library(ies), so uncommitted or missing commits may be unseen (never gates): "
+                  + ", ".join(checkouts_unread))
 
     # --- workspace CI gate (RED) ---
     # Gate each gated workspace/howto repo on the conclusion of its REQUIRED
@@ -1098,16 +1113,32 @@ def compute(
                 "profiling_drift", "more", evidence_ts=drift.get("ts"),
             )
 
+    if drift.get("errors"):
+        # Said, never a tier, like every other failed read here: such a file
+        # counted for nothing before too.
+        na.append(f"{len(drift['errors'])} profiling result(s) could not be read, so their "
+                  "drift is not judged (never gates)")
+
     # --- open PRs across all repos (YELLOW) ---
+    # A repo whose PRs could not be read is SAID (``na_reasons``), never read as
+    # "no old PR". It is deliberately not a tier: STALE would turn a GREEN that
+    # may release today into one that may not, and that is a human's ruling.
+    prs_unread: list[str] = []
     for name, body in sorted(repos.items()):
         if not isinstance(body, dict):
             continue
         pr = body.get("open_prs", {}) or {}
+        if pr.get("error"):
+            prs_unread.append(name)
+            continue
         if _as_int(pr.get("open_count", 0)) > 0 and _as_int(pr.get("max_age_days", 0)) >= 7:
             text = f"{name}: open PR {_as_int(pr.get('max_age_days'))}d old"
             add("yellow", text, "open_pr", name, repo=name, evidence_ts=pr.get("ts"))
             repository_reasons.append({"repo": name, "key": "open_pr",
                                        "text": text, "severity": "yellow"})
+    if prs_unread:
+        na.append(f"open PRs could not be read for {len(prs_unread)} repo(s), so their "
+                  "age is not judged (never gates): " + ", ".join(prs_unread))
 
     # --- release-ci: name the dev-box-local evidence this snapshot never
     # carried, so "out of scope" is a stated fact, not an assumption. Slices

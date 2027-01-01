@@ -151,3 +151,34 @@ def test_readiness_clean_drift_adds_nothing():
     }
     v = readiness.compute(snap, libraries=[])
     assert not any("profiling drift" in r for r in v["yellow_reasons"])
+
+
+def test_an_unreadable_result_is_counted_and_never_clean(drift_mod, tmp_path, capsys):
+    import datetime
+
+    from heart import dashboard, monitoring, readiness
+
+    _, pd = drift_mod
+    root = tmp_path / "results"
+    _write_result(root, "a/good.json", pinned_expected=1.0)
+    clean = pd.run(root)
+    assert "errors" not in clean
+    (root / "a/broken.json").write_text("{not json")
+    (root / "a/binary.json").write_bytes(b"\xff\xfe\x00")
+    summary = pd.run(root)
+    assert summary["files_scanned"] == 1
+    assert [e["file"] for e in summary["errors"]] == ["a/binary.json", "a/broken.json"]
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    snapshot = {"ts": now.isoformat(), "repos": {}, "profiling_drift": summary}
+    board = dashboard.build_board(snapshot, {"verdict": "green"}, now=now)
+    section = next(s for s in board.sections if s.key == "profiling_drift")
+    assert section.state == dashboard.UNOBS and "2 could not be read" in section.summary
+    checks = monitoring.assess(board, snapshot, now=now, families=["profiling_drift"],
+                               repos=[])["checks"]
+    assert {c["status"] for c in checks if c["family"] == "profiling_drift"} == {"grey"}
+
+    unread = readiness.compute(snapshot, libraries=[])
+    before = readiness.compute({**snapshot, "profiling_drift": clean}, libraries=[])
+    assert (unread["verdict"], unread["reasons"]) == (before["verdict"], before["reasons"])
+    assert any("2 profiling result(s) could not be read" in r for r in unread["na_reasons"])

@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # heart/checks/open_prs.sh — open PR count + titles per repo via gh.
 #
-# Writes $HEART_PER_REPO_DIR/<name>.open_prs.json with one entry per
-# repo. Per-line summary colours by count and PR age:
+# Reads each repo's open pulls over REST and pipes them to
+# `heart.checks.open_prs`, which writes $HEART_PER_REPO_DIR/<name>.open_prs.json
+# and prints a line coloured by count and PR age:
 #
 #   0 open                  → green
-#   1+ open, all < 3 days   → cyan (just informational)
-#   1+ open, any > 7 days   → yellow (stale review)
-#   1+ open, any > 30 days  → red   (very stale)
+#   1+ open, all < 7 days   → cyan (just informational)
+#   1+ open, any >= 7 days  → yellow (stale review)
+#   1+ open, any >= 30 days → red   (very stale)
+#   could not read          → yellow "PRs UNAVAILABLE", never "0 open"
+#
+# `gh api` rather than `gh pr list` on purpose: `gh pr` goes through GraphQL,
+# which cloud sessions refuse (HTTP 403) while REST works. The old
+# `|| echo '[]'` turned that refusal into "0 open" on every repo at once.
 
 set -u
 source "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../_common.sh"
@@ -17,58 +23,23 @@ check_one_repo_prs() {
   local group="$2"
   local name="${owner_name##*/}"
 
-  local raw count
-  raw="$(gh pr list --repo "$owner_name" --state open \
-        --json number,title,author,createdAt,updatedAt 2>/dev/null \
-        || echo '[]')"
-  count="$(echo "$raw" | python3 -c "import sys,json; print(len(json.load(sys.stdin)))")"
-
-  # Compute max age in days for the colour decision.
-  local max_age_days
-  max_age_days="$(echo "$raw" | python3 -c "
-import sys, json, datetime
-prs = json.load(sys.stdin)
-if not prs: print(0); raise SystemExit
-now = datetime.datetime.now(datetime.timezone.utc)
-ages = []
-for pr in prs:
-    ts = pr.get('createdAt', '')
-    try:
-        # gh returns ISO format with 'Z' suffix
-        dt = datetime.datetime.fromisoformat(ts.replace('Z', '+00:00'))
-        ages.append((now - dt).days)
-    except Exception:
-        ages.append(0)
-print(max(ages) if ages else 0)
-")"
-
-  local ts
-  ts="$(date -Iseconds)"
-
-  heart_write_json "$HEART_PER_REPO_DIR/$name.open_prs.json" "$(python3 -c "
-import json
-raw = '''$(echo "$raw" | python3 -c "import sys,json; print(json.dumps(json.load(sys.stdin)))")'''
-print(json.dumps({
-    'name': '$name',
-    'group': '$group',
-    'open_count': $count,
-    'max_age_days': $max_age_days,
-    'ts': '$ts',
-    'prs': json.loads(raw),
-}))
-")"
-
-  local glyph label
-  if [[ "$count" -eq 0 ]]; then
-    glyph="$(glyph_ok)"; label="$(c_ok "0 open")"
-  elif [[ "$max_age_days" -ge 30 ]]; then
-    glyph="$(glyph_fail)"; label="$(c_fail "$count open") $(c_meta "(oldest ${max_age_days}d)")"
-  elif [[ "$max_age_days" -ge 7 ]]; then
-    glyph="$(glyph_warn)"; label="$(c_warn "$count open") $(c_meta "(oldest ${max_age_days}d)")"
-  else
-    glyph="$(glyph_info)"; label="$(c_info "$count open") $(c_meta "(oldest ${max_age_days}d)")"
+  local raw err rc fetch_error=""
+  err="$(mktemp)"
+  raw="$(gh api --paginate "repos/$owner_name/pulls?state=open&per_page=100" 2>"$err")"
+  rc=$?
+  if [[ $rc -ne 0 ]]; then
+    # One line, so it fits the sidecar and the log. A read that failed part-way
+    # through its pages is a failed read: the pages it did get are dropped.
+    fetch_error="$(tr '\n' ' ' <"$err" | cut -c1-200)"
+    [[ -z "${fetch_error// }" ]] && fetch_error="gh api exited $rc"
+    raw=""
   fi
-  printf '%s %s %s\n' "$glyph" "$(c_info "$name")" "$label"
+  rm -f "$err"
+
+  printf '%s' "$raw" | PYTHONPATH="$HEART_HOME" python3 -m heart.checks.open_prs \
+    --name "$name" --group "$group" --ts "$(date -Iseconds)" \
+    --fetch-error="$fetch_error" \
+    --out "$HEART_PER_REPO_DIR/$name.open_prs.json"
 }
 
 check_open_prs_all() {

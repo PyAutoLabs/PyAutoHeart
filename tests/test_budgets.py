@@ -28,7 +28,14 @@ def _bud(**kw):
 def test_defaults_mirror_the_shipped_config():
     shipped = budgets.load_budgets()
     assert shipped.pop("unit_test_files")            # the config's own list
-    assert {**shipped, "unit_test_files": []} == budgets.DEFAULT_BUDGETS
+    assert shipped.pop("gate_limits")
+    assert {**shipped, "unit_test_files": [], "gate_limits": []} == budgets.DEFAULT_BUDGETS
+
+
+def test_workspace_smoke_has_its_own_limit_in_the_shipped_config():
+    shipped = budgets.load_budgets()
+    rid = budgets.row_id("gate", "PyAutoHeart", "Workspace Smoke")
+    assert budgets.budget_s(rid, "gate", shipped) > shipped["gate_s"]
 
 
 def test_absent_block_or_unreadable_config_is_the_defaults(tmp_path):
@@ -63,6 +70,10 @@ def test_numeric_overrides_and_null_switches_a_kind_off(tmp_path):
     "budgets:\n  unit_test_files:\n    - {repo: R, path: t/a.py, limit_s: null, reason: x}\n",  # no limit
     "budgets:\n  unit_test_files:\n    - {repo: R, path: t/, limit_s: 9, reason: x}\n"
     "    - {repo: R, path: t/, limit_s: 10, reason: x}\n",                 # repeated
+    "budgets:\n  gate_limits:\n    - {repo: R, workflow: W, limit_s: 10}\n",                     # no reason
+    "budgets:\n  gate_limits:\n    - {repo: R, workflow: '', limit_s: 10, reason: x}\n",         # empty name
+    "budgets:\n  gate_limits:\n    - {repo: R, workflow: W, limit_s: null, reason: x}\n",        # no limit
+    "budgets:\n  gate_limits:\n    - {repo: R, path: t/, limit_s: 10, reason: x}\n",             # not a workflow
 ])
 def test_malformed_budgets_fail_loudly(tmp_path, body):
     cfg = tmp_path / "repos.yaml"
@@ -123,6 +134,21 @@ def test_own_limits_are_listed_with_whether_a_row_matched():
     rows = {"unit:R:t/jax/test_a.py::x:3.12"}
     assert [(e["path"], e["matched"]) for e in budgets.unit_file_list(_files(), rows)] == [
         ("t/jax/", True), ("t/jax/test_big.py", False), ("t/test_one.py", False)]
+
+
+# --- workflows with their own limit ---------------------------------------------
+def test_a_workflow_can_have_its_own_limit():
+    bud = _bud(gate_limits=[
+        {"repo": "R", "workflow": "Big Sweep", "limit_s": 1800, "reason": "runs every script"}])
+    rid = budgets.row_id("gate", "R", "Big Sweep")
+    assert budgets.assess(rid, "gate", 1800.0, None, bud, TODAY)["state"] == "within"
+    over = budgets.assess(rid, "gate", 1801.0, None, bud, TODAY)
+    assert over["state"] == "over_budget" and over["budget_s"] == 1800.0
+    for other in ("gate:R/Big Sweep (pinned)", "gate:R/Tests", "gate:R2/Big Sweep"):
+        assert budgets.budget_s(other, "gate", bud) == 480.0
+    assert budgets.budget_s(rid, "gate", {**bud, "gate_s": None}) is None
+    assert [e["matched"] for e in budgets.gate_limit_list(bud, {rid})] == [True]
+    assert [e["matched"] for e in budgets.gate_limit_list(bud, {"gate:R/Tests"})] == [False]
 
 
 # --- ids ---------------------------------------------------------------------

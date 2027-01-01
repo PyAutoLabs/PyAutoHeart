@@ -261,7 +261,8 @@ def assess(board, snapshot, *, devbox=None, now=None, repos=None, families=None)
         na_reason = None
         if family == "no_run_census" and isinstance(data, dict):
             totals = data.get("totals") or {}
-            if totals.get("permanent") and not totals.get("slow") and not totals.get("needs_fix"):
+            if (totals.get("permanent") and not totals.get("slow") and not totals.get("needs_fix")
+                    and not data.get("errors")):
                 na_reason = "Only permanent exclusions by design; no repairable skips"
         if family in {"script_timing", "unit_test_timing", "workspace_testmode_timing"} and isinstance(data, dict):
             if not any(data.get(k) for k in ("green_count", "red_count", "yellow_count")):
@@ -315,7 +316,8 @@ def assess(board, snapshot, *, devbox=None, now=None, repos=None, families=None)
                 observed = observed and "open_count" in obs
             add(family, name, "green" if observed else "grey", "Observed" if observed else "Observation missing or unavailable",
                 observed_at=obs.get("ts"), identity=f"{family}:{name}:coverage")
-            if family == "repo_state" and observed:
+            # A failed read makes the repo grey; what another read did find stands.
+            if family == "repo_state" and isinstance(obs, dict) and obs.get("branch"):
                 for key in ("dirty_real", "behind", "ahead"):
                     if obs.get(key):
                         add(family, name + ":" + key, "yellow", f"{key}: {obs[key]}", observed_at=obs.get("ts"), evidence=obs)

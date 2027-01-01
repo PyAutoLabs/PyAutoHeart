@@ -72,7 +72,7 @@ continuous_checks:
   - id: open_prs
     impl: heart/checks/open_prs.sh
     measures: "open PR count + max age per repo"
-    gate_role: "YELLOW if an open PR is >= 7 days old"
+    gate_role: "YELLOW if an open PR is >= 7 days old; a failed read is listed in na_reasons, never gates"
   - id: release_run
     impl: heart/checks/release_run.py
     measures: "latest release-integrate.yml run vs the ingested validation_report (per-run-id cached artifact refresh)"

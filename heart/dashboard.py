@@ -577,6 +577,30 @@ def _repo_remedy(name: str, key: str) -> dict | None:
     return None
 
 
+#: Entry key of a read that was tried and failed -> what a summary calls it.
+PRS_UNREAD = "open_prs_unavailable"
+CHECKOUT_UNREAD = "repo_state_unavailable"
+UNREAD_READS = {PRS_UNREAD: "open PRs", CHECKOUT_UNREAD: "checkout state"}
+
+
+def _unread_summary(entries: Sequence[dict]) -> str:
+    """", open PRs unread for 3", or nothing: why a section is grey."""
+    counts = {what: sum(1 for e in entries if e["key"] == key)
+              for key, what in UNREAD_READS.items()}
+    return "".join(f", {what} unread for {n}" for what, n in counts.items() if n)
+
+
+def _row_state(entries: Sequence[dict]) -> str:
+    """One repo's colour. A check this machine never runs (``checkout_unobserved``)
+    leaves it to the others; a read that was tried and FAILED keeps an otherwise
+    healthy repo grey, so "could not read" never adds up to green."""
+    observed = [e["state"] for e in entries if e["state"] != UNOBS]
+    state = _worst(observed) if observed else UNOBS
+    if state in (OK, INFO) and any(e["key"] in UNREAD_READS for e in entries):
+        return UNOBS
+    return state
+
+
 def _repo_entries(name: str, body: dict, *, unobserved: Sequence[str],
                   repository_reasons: list[dict], ts: str = "") -> list[dict]:
     """Observations retain their identity and the impact emitted by readiness."""
@@ -635,9 +659,16 @@ def _repo_entries(name: str, body: dict, *, unobserved: Sequence[str],
             findings.append(("ahead", f"ahead={rs['ahead']} commit(s)"))
         for key, reason in findings:
             add(key, reason, WARN, "local checkout", action=_repo_remedy(name, key))
+        if rs.get("error"):
+            add(CHECKOUT_UNREAD, f"checkout state unread ({rs['error']})", UNOBS,
+                "local checkout", evidence=rs["error"])
 
     pr = body.get("open_prs") or {}
-    if _as_int(pr.get("open_count")):
+    if pr.get("error"):
+        # The read failed: grey, and never the "clean / nominal" below.
+        add(PRS_UNREAD, "open PRs unavailable (query failed)", UNOBS, "GitHub PRs",
+            evidence=pr["error"])
+    elif _as_int(pr.get("open_count")):
         n, age = _as_int(pr.get("open_count")), _as_int(pr.get("max_age_days"))
         add("open_pr", f"PR×{n} ({age}d)", INFO, "GitHub PRs",
             action=_repo_remedy(name, "open_pr") if age >= 7 else None)
@@ -653,9 +684,7 @@ def _lib_row(name: str, body: dict, *, unobserved: Sequence[str],
         repository_reasons = readiness.compute({"repos": {name: body}})["repository_reasons"]
     entries = _repo_entries(name, body, unobserved=unobserved,
                             repository_reasons=repository_reasons)
-    observed = [e["state"] for e in entries if e["state"] != UNOBS]
-    return (_worst(observed) if observed else UNOBS,
-            "  ".join(e["reason"] for e in entries))
+    return _row_state(entries), "  ".join(e["reason"] for e in entries)
 
 
 def _repo_section(
@@ -674,9 +703,8 @@ def _repo_section(
         observations = _repo_entries(name, body, unobserved=unobserved,
                                      repository_reasons=repository_reasons, ts=ts)
         entries.extend(observations)
-        observed = [e["state"] for e in observations if e["state"] != UNOBS]
-        state = _worst(observed) if observed else UNOBS
-        rows.append((state, name, "  ".join(e["reason"] for e in observations)))
+        rows.append((_row_state(observations), name,
+                     "  ".join(e["reason"] for e in observations)))
         for e in observations:
             if e["state"] == FAIL and e.get("evidence"):
                 links.append({"label": f"{name} run", "url": e["evidence"],
@@ -685,7 +713,9 @@ def _repo_section(
         return None
     entries.sort(key=lambda e: ({FAIL: 0, WARN: 1, INFO: 2, UNOBS: 3, OK: 4}[e["state"]], e["id"]))
     n_bad = sum(1 for state, _, _ in rows if state in (FAIL, WARN))
-    summary = f"{len(rows)} repos" + (f", {n_bad} need attention" if n_bad else " nominal")
+    unread = _unread_summary(entries)
+    summary = f"{len(rows)} repos" + (
+        f", {n_bad} need attention" if n_bad else "" if unread else " nominal") + unread
     if n_bad:
         impacted = {e["subject"] for e in entries if e["affects_release"]}
         summary += f" · {len(impacted)} affect release"
@@ -777,7 +807,8 @@ def build_board(
     if other_entries:
         sections.append(Section("other_repositories", "Other monitored repositories",
                                 _worst(e["state"] for e in other_entries),
-                                f"{len({e['subject'] for e in other_entries})} repos",
+                                f"{len({e['subject'] for e in other_entries})} repos"
+                                + _unread_summary(other_entries),
                                 entries=other_entries))
 
     # Worktree drift ---------------------------------------------------------
@@ -791,6 +822,7 @@ def build_board(
             dirty = wt.get("dirty", []) or []
             canonical = wt.get("canonical_dirty", []) or []
             parked = wt.get("parked", []) or []
+            unread = wt.get("errors", []) or []
             if dirty or missing:
                 st = FAIL
                 summary = f"{len(orphans)} orphan / {len(missing)} missing / {len(dirty)} dirty"
@@ -799,13 +831,16 @@ def build_board(
                 # task drift — a caution with its own label, never a red.
                 bits = []
                 if orphans:
-                    bits.append(f"{len(orphans)} orphan dir(s) (clean)")
+                    bits.append(f"{len(orphans)} orphan dir(s)" + ("" if unread else " (clean)"))
                 if canonical:
                     bits.append(f"{len(canonical)} canonical checkout(s) dirty")
                 st, summary = WARN, " / ".join(bits)
             else:
-                st = OK
-                summary = "no drift" + (f" ({len(parked)} parked)" if parked else "")
+                st = UNOBS if unread else OK
+                summary = ("no drift seen" if unread else "no drift") + (
+                    f" ({len(parked)} parked)" if parked else "")
+            if unread:
+                summary += f" / {len(unread)} checkout(s) could not be read"
             details = [
                 f"{d.get('worktree')}/{d.get('repo')}: {d.get('dirty_files')} dirty"
                 for d in dirty[:5]
@@ -838,6 +873,8 @@ def build_board(
                                                "preserve user edits and obtain approval before cleanup."}})
             # Local details are uncapped; publication still scrubs private paths.
             details = [f"{e['subject']}: {e['reason']}" for e in entries]
+            details += [f"{'/'.join(str(u[k]) for k in ('worktree', 'repo') if u.get(k))}: "
+                        f"{u.get('error')}; it may hold uncommitted files" for u in unread]
             # Report-only: a lagging shared Mind checkout is a detail line, never
             # an entry or a status change (shift-reliability phase 2).
             details += mind_checkout_lag.describe(wt.get("mind_checkout_lag"))
@@ -951,6 +988,8 @@ def build_board(
         if drift:
             n = _as_int(drift.get("drift_count"))
             scanned = _as_int(drift.get("files_scanned"))
+            unread = [str(e.get("file")) for e in drift.get("errors") or []
+                      if isinstance(e, dict)]
             if not drift.get("observed"):
                 st, summary = WARN, "autolens_profiling/results not found"
                 details = []
@@ -962,8 +1001,11 @@ def build_board(
                     for f in (drift.get("findings") or [])[:5]
                 ]
             else:
-                st, summary = OK, f"{scanned} results clean"
+                st, summary = UNOBS if unread else OK, f"{scanned} results clean"
                 details = []
+            if unread:
+                summary += f", {len(unread)} could not be read"
+                details += [f"unread: {name}" for name in unread[:5]]
             sections.append(
                 Section("profiling_drift", "Profiling drift", st, summary, details)
             )
@@ -1147,10 +1189,18 @@ def build_board(
     if isinstance(uc, dict) and uc.get("repos"):
         total = _as_int(uc.get("total_findings"))
         dirty = [r for r in uc["repos"] if _as_int(r.get("findings")) > 0]
+        # An older sweep marks a checkout it did not find only by `present`.
+        unread = [r for r in uc["repos"] if r.get("error") or r.get("present") is False]
+        gaps = [f"{r['repo']}: {r.get('error') or 'checkout not found'}" for r in unread[:8]]
         if dirty:
             summary = f"{total} forbidden pattern(s) in {len(dirty)} repo(s)  (swept {uc.get('ts', '?')})"
-            details = [f"{r['repo']}: {r['findings']}" for r in dirty[:8]]
+            details = [f"{r['repo']}: {r['findings']}" for r in dirty[:8]] + gaps
             sections.append(Section("url_check", "URL hygiene", WARN, summary, details))
+        elif unread:
+            sections.append(Section(
+                "url_check", "URL hygiene", UNOBS,
+                f"{len(uc['repos']) - len(unread)} repos clean, {len(unread)} not scanned "
+                f"(swept {uc.get('ts', '?')})", gaps))
         else:
             sections.append(Section("url_check", "URL hygiene", OK,
                                     f"{len(uc['repos'])} repos clean (swept {uc.get('ts', '?')})", []))
@@ -1508,21 +1558,29 @@ def _no_run_section(totals: dict, rows: list[dict], repo_rows: list[dict]) -> Se
     permanent = _as_int(totals.get("permanent"))
     unmeasured = _as_int(totals.get("unmeasured_slow"))
     present = _as_int(totals.get("repos_present"))
+    unread = [str(r.get("repo")) for r in repo_rows if r.get("error")]
 
     if unmeasured or needs_fix:
         st = WARN
+    elif unread:
+        st = UNOBS          # a census with a file it could not read is not a pass
     elif not slow and not needs_fix and permanent:
         st = INFO           # only correct-by-design skips: a fact, not a to-do
     else:
         st = OK
     summary = (f"{slow} SLOW ({unmeasured} unmeasured) / {needs_fix} NEEDS_FIX / "
                f"{permanent} permanent across {present} workspaces")
+    if unread:
+        summary += f" · {len(unread)} unread"
 
     details = [
         f"{r.get('repo')}: {r.get('entry')} {r.get('marker')} {r.get('date') or 'undated'}"
         for r in rows[:5]
     ]
-    absent = [str(r.get("repo")) for r in repo_rows if not r.get("present")]
+    if unread:
+        details.append(f"no_run.yaml could not be read: {', '.join(unread[:4])}")
+    absent = [str(r.get("repo")) for r in repo_rows
+              if not r.get("present") and not r.get("error")]
     if absent:
         # Honest data, not an error — some repos genuinely have no no_run.yaml.
         details.append(f"no no_run.yaml: {', '.join(absent[:4])}")
@@ -1862,6 +1920,7 @@ def _budget_block(ct: dict, st: dict, ut: dict) -> dict:
             **{k: bud.get(k) for k in ("unit_test_s", "script_s", "gate_s",
                                        "import_s", "leave_factor", "absent_reads")},
             "unit_test_files": _budgets.unit_file_list(bud, row_ids),
+            "gate_limits": _budgets.gate_limit_list(bud, row_ids),
             "top_n": top_n,
             "complete": complete,
         },
@@ -1911,13 +1970,15 @@ def _html_over_budget(performance: dict | None) -> str:
                        if budget.get(k) is not None)
     if limits:
         body += f"<p>{_html.escape('budgets: ' + limits + ' (advisory; never a readiness input)')}</p>"
-    own = [e for e in budget.get("unit_test_files") or [] if isinstance(e, dict)]
-    if own:
-        body += ("<p>Test files with their own limit</p><ul class=\"det\">" + "".join(
-            f"<li>{_html.escape(str(e.get('repo')))} {_html.escape(str(e.get('path')))}: "
-            f"{_dur(e.get('limit_s'))}, {_html.escape(str(e.get('reason')))}"
-            f"{'' if e.get('matched', True) else ' (matches no row today)'}</li>"
-            for e in own) + "</ul>")
+    for key, name, title in (("unit_test_files", "path", "Test files"),
+                             ("gate_limits", "workflow", "Workflows")):
+        own = [e for e in budget.get(key) or [] if isinstance(e, dict)]
+        if own:
+            body += (f"<p>{title} with their own limit</p><ul class=\"det\">" + "".join(
+                f"<li>{_html.escape(str(e.get('repo')))} {_html.escape(str(e.get(name)))}: "
+                f"{_dur(e.get('limit_s'))}, {_html.escape(str(e.get('reason')))}"
+                f"{'' if e.get('matched', True) else ' (matches no row today)'}</li>"
+                for e in own) + "</ul>")
     if exempt:
         body += ("<p>Exempt</p><ul class=\"det\">" + "".join(
             f"<li>{_html.escape(str(e.get('id')))}: {_html.escape(str(e.get('reason')))}"

@@ -31,24 +31,26 @@ check_url_sweep() {
   heart_state_dir
   heart_log INFO "$(c_info "url_sweep: scanning ${#URL_CHECK_REPOS[@]} repos for forbidden URL patterns")"
 
-  # Collect "repo|present|findings" rows.
+  # Collect "repo|present|findings|error" rows.
   local rows=""
-  local repo dir out rc findings
+  local repo dir out rc findings error
   for repo in "${URL_CHECK_REPOS[@]}"; do
     dir="$(heart_repo_path "$repo")" || return 1
     if [[ ! -d "$dir" ]]; then
-      rows+="${repo}|0|0"$'\n'
+      rows+="${repo}|0|0|checkout not found"$'\n'
       continue
     fi
     # url_check.sh exits 1 and prints matches when forbidden patterns exist.
-    out="$(bash "$CHECK_DIR/url_check.sh" "$dir" 2>/dev/null)" && rc=0 || rc=1
-    if [[ "$rc" -eq 0 ]]; then
-      findings=0
-    else
-      # Count "FORBIDDEN:" banner lines (one per offending pattern).
-      findings="$(printf '%s\n' "$out" | grep -c '^FORBIDDEN:' || true)"
+    # Any other non-zero exit, or a "NOT SCANNED:" line, is a sweep it could
+    # not finish: that repo is not clean, whatever it did find.
+    out="$(bash "$CHECK_DIR/url_check.sh" "$dir" 2>/dev/null)" && rc=0 || rc=$?
+    # Count "FORBIDDEN:" banner lines (one per offending pattern).
+    findings="$(printf '%s\n' "$out" | grep -c '^FORBIDDEN:' || true)"
+    error=""
+    if [[ "$rc" -gt 1 ]] || grep -q '^NOT SCANNED:' <<<"$out"; then
+      error="part of the checkout could not be scanned"
     fi
-    rows+="${repo}|1|${findings}"$'\n'
+    rows+="${repo}|1|${findings}|${error}"$'\n'
   done
 
   local result_json
@@ -59,14 +61,15 @@ for line in sys.stdin:
     line = line.strip()
     if not line:
         continue
-    repo, present, findings = line.split("|")
+    repo, present, findings, error = line.split("|")
     findings = int(findings)
     total += findings
     repos.append({
         "repo": repo,
         "present": present == "1",
-        "clean": present == "1" and findings == 0,
+        "clean": present == "1" and findings == 0 and not error,
         "findings": findings,
+        **({"error": error} if error else {}),
     })
 print(json.dumps({
     "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -77,9 +80,12 @@ print(json.dumps({
 
   heart_write_json "$HEART_STATE_DIR/url_check.json" "$result_json"
 
-  local total
+  local total unread
+  unread="$(printf '%s' "$result_json" | python3 -c 'import json,sys; print(sum(1 for r in json.load(sys.stdin)["repos"] if r.get("error")))')"
   total="$(printf '%s' "$result_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["total_findings"])')"
-  if [[ "$total" -eq 0 ]]; then
+  if [[ "$total" -eq 0 && "$unread" -gt 0 ]]; then
+    echo "$(glyph_warn) $(c_info 'url_sweep') $(c_warn "$unread of ${#URL_CHECK_REPOS[@]} repos not (fully) scanned")"
+  elif [[ "$total" -eq 0 ]]; then
     echo "$(glyph_ok) $(c_info 'url_sweep') $(c_ok "${#URL_CHECK_REPOS[@]} repos clean")"
   else
     local dirty

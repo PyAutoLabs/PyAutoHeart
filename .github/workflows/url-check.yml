@@ -53,10 +53,13 @@ jobs:
           body="# URL hygiene report"$'\n'
           offline_hits=0
           live_hits=0
+          unread=0
           for repo in $REPOS; do
-            git clone --depth 1 "https://github.com/PyAutoLabs/$repo" "checkout/$repo" >/dev/null 2>&1
-            if [ ! -d "checkout/$repo" ]; then
-              body+=$'\n'"## $repo"$'\n'"- clone failed (skipped)"$'\n'
+            # Its exit code, not the directory: a clone whose checkout fails
+            # leaves an empty tree behind, and that would scan as clean.
+            if ! git clone --depth 1 "https://github.com/PyAutoLabs/$repo" "checkout/$repo" >/dev/null 2>&1; then
+              unread=$((unread + 1))
+              body+=$'\n'"## $repo"$'\n'"- clone failed (not checked)"$'\n'
               continue
             fi
             # Offline forbidden-pattern guard.
@@ -67,7 +70,12 @@ jobs:
             live_rc=$?
             if [ "$off_rc" -ne 0 ] || [ "$live_rc" -ne 0 ]; then
               body+=$'\n'"## $repo"$'\n'
-              if [ "$off_rc" -ne 0 ]; then
+              if [ "$off_rc" -gt 1 ]; then
+                # 2 or 3: the guard could not scan (all of) the checkout.
+                unread=$((unread + 1))
+                body+="### Not scanned (offline guard)"$'\n'
+                body+='```'$'\n'"$off"$'\n''```'$'\n'
+              elif [ "$off_rc" -ne 0 ]; then
                 offline_hits=$((offline_hits + 1))
                 body+="### Forbidden URL patterns (offline)"$'\n'
                 body+='```'$'\n'"$off"$'\n''```'$'\n'
@@ -79,7 +87,11 @@ jobs:
             fi
           done
 
-          if [ "$offline_hits" -eq 0 ] && [ "$live_hits" -eq 0 ]; then
+          # "unread" neither opens an issue nor closes one: a repo nobody
+          # checked is no news, bad or good.
+          if [ "$offline_hits" -eq 0 ] && [ "$live_hits" -eq 0 ] && [ "$unread" -gt 0 ]; then
+            status=unread
+          elif [ "$offline_hits" -eq 0 ] && [ "$live_hits" -eq 0 ]; then
             status=green
             body="✅ URL hygiene clean across all $(echo $REPOS | wc -w) repos (offline + live)."
           else
@@ -90,7 +102,7 @@ jobs:
           cat /tmp/url_body.md
 
       - name: Open or update the [url-check] issue
-        if: steps.sweep.outputs.status != 'green'
+        if: steps.sweep.outputs.status == 'red'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

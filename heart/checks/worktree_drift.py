@@ -89,14 +89,17 @@ def _claims(registry_md: Path) -> list[dict[str, str]]:
     return claims
 
 
-def _dirty_file_count(repo: Path) -> int:
+def _dirty_file_count(repo: Path) -> int | None:
+    """Uncommitted files in ``repo``; None when git could not say."""
     try:
         res = subprocess.run(
             ["git", "-C", str(repo), "status", "--porcelain"],
             capture_output=True, text=True, timeout=10,
         )
-    except Exception:
-        return 0
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
     return len(res.stdout.strip().splitlines()) if res.stdout.strip() else 0
 
 
@@ -161,6 +164,9 @@ def scan(
     dirty: list[dict[str, Any]] = []
     canonical_seen: set[str] = set()
     canonical_dirty: list[dict[str, Any]] = []
+    # Checkouts git could not read: neither clean nor dirty. Monitoring reads
+    # `errors` as grey.
+    errors: list[dict[str, str]] = []
     for entry in on_disk:
         for child in _repositories(Path(entry["path"])):
             if child.is_symlink():
@@ -169,11 +175,16 @@ def scan(
                     continue
                 canonical_seen.add(target)
                 n = _dirty_file_count(child)
-                if n:
+                if n is None:
+                    errors.append({"repo": child.name, "error": "git status failed"})
+                elif n:
                     canonical_dirty.append({"repo": child.name, "dirty_files": n})
                 continue
             n = _dirty_file_count(child)
-            if n:
+            if n is None:
+                errors.append({"worktree": entry["name"], "repo": child.name,
+                               "error": "git status failed"})
+            elif n:
                 dirty.append(
                     {"worktree": entry["name"], "repo": child.name, "dirty_files": n}
                 )
@@ -186,6 +197,7 @@ def scan(
         "missing": missing,
         "dirty": dirty,
         "canonical_dirty": sorted(canonical_dirty, key=lambda d: d["repo"]),
+        **({"errors": errors} if errors else {}),
     }
 
 
@@ -209,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     missing_n = len(result["missing"])
     dirty_n = len(result["dirty"])
     canon_n = len(result["canonical_dirty"])
+    unread_n = len(result.get("errors") or [])
     if dirty_n or missing_n:
         glyph, label = glyph_fail(), c_fail(
             f"drift: {orphan_n} orphan / {missing_n} missing / {dirty_n} dirty"
@@ -216,12 +229,16 @@ def main(argv: list[str] | None = None) -> int:
     elif orphan_n or canon_n:
         bits = []
         if orphan_n:
-            bits.append(f"{orphan_n} orphan dir(s) (clean)")
+            bits.append(f"{orphan_n} orphan dir(s)" + ("" if unread_n else " (clean)"))
         if canon_n:
             bits.append(f"{canon_n} canonical checkout(s) dirty")
         glyph, label = glyph_warn(), c_warn(" / ".join(bits))
+    elif unread_n:
+        glyph, label = glyph_warn(), c_warn("no drift seen")
     else:
         glyph, label = glyph_ok(), c_ok("no drift")
+    if unread_n:
+        label += c_warn(f" / {unread_n} checkout(s) UNREAD (git status failed)")
     print(f"{glyph} {c_info('worktrees')} {label}")
     # Report-only: printed beside the drift line, never folded into its colour.
     for line in mind_checkout_lag.describe(result["mind_checkout_lag"]):

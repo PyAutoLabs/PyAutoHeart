@@ -2,7 +2,10 @@
 # url_check.sh — fast offline regex guard against known-bad URL patterns.
 #
 # Usage: url_check.sh [directory]
-# Exits 0 if clean, 1 if any forbidden patterns are found, 2 on usage error.
+# Exits 0 if clean, 1 if any forbidden patterns are found, 2 on usage error,
+# 3 if nothing was found but some of the tree could not be scanned: grep's own
+# errors are printed as "NOT SCANNED:" lines, because an unread file is not a
+# clean one.
 #
 # Runs on every PR via .github/workflows/url_check.yml in each PyAuto repo.
 # For live HTTP checking with an allowlist (weekly cron), see
@@ -57,12 +60,26 @@ ENTRIES=(
 )
 
 found=0
+not_scanned=""
+grep_err="$(mktemp)"
+trap 'rm -f "$grep_err"' EXIT
 for entry in "${ENTRIES[@]}"; do
   pattern="${entry%%|||*}"
   label="${entry##*|||}"
-  matches=$(grep -REn \
+  matches=$(LC_MESSAGES=C grep -REn \
     --include='*.rst' --include='*.md' --include='*.ipynb' --include='*.py' \
-    "$pattern" "$DIR" 2>/dev/null || true)
+    "$pattern" "$DIR" 2>"$grep_err")
+  # grep: 0 matched, 1 no match, 2 or more an error (it still prints matches).
+  if [ "$?" -gt 1 ]; then
+    while IFS= read -r line; do
+      # A dangling symlink has no text to hold a URL: nothing was missed.
+      if [[ "$line" == "grep: "*": No such file or directory" ]]; then
+        path="${line#grep: }"; path="${path%: No such file or directory}"
+        [[ -L "$path" && ! -e "$path" ]] && continue
+      fi
+      not_scanned+="$line"$'\n'
+    done < "$grep_err"
+  fi
   if [ -n "$matches" ]; then
     found=1
     echo ""
@@ -71,7 +88,14 @@ for entry in "${ENTRIES[@]}"; do
   fi
 done
 
+if [ -n "$not_scanned" ]; then
+  echo ""
+  printf '%s' "$not_scanned" | sort -u | sed '/^$/d; s/^/NOT SCANNED: /'
+fi
 if [ "$found" -eq 1 ]; then
   exit 1
+fi
+if [ -n "$not_scanned" ]; then
+  exit 3
 fi
 exit 0

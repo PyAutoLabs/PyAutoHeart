@@ -117,3 +117,76 @@ def test_a_failed_download_is_recorded(env, tmp_path):
     side = _census(env)
     assert "download of no-run-retime-RepoT failed" in side["retime_error"]
     assert "403" in side["retime_error"]
+
+
+def _census_with_unreadable_file(env, tmp_path, message):
+    write_stub(tmp_path / "bin", "gh", f'echo "{message}" >&2; exit 1\n')
+    return _census(env)
+
+
+@pytest.mark.parametrize("message", [
+    "gh: HTTP 502", "gh: Resource not accessible (HTTP 403)", "gh: command not found"])
+def test_a_no_run_yaml_that_could_not_be_read_is_not_a_repo_without_one(env, tmp_path, message):
+    side = _census_with_unreadable_file(env, tmp_path, message)
+    assert side["present"] is False and message in side["error"]
+
+
+def _census_with_404(env, tmp_path, repo_reply):
+    write_stub(tmp_path / "bin", "gh", f"""
+        case "$2" in
+          repos/OwnerX/RepoT) {repo_reply} ;;
+          *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+        esac
+    """)
+    return _census(env)
+
+
+def test_a_404_is_still_the_honest_repo_without_one(env, tmp_path):
+    side = _census_with_404(env, tmp_path, "echo OwnerX/RepoT")
+    assert side["present"] is False and "error" not in side
+
+
+def test_a_404_from_a_repo_we_cannot_see_is_unread(env, tmp_path):
+    side = _census_with_404(env, tmp_path, 'echo "gh: Not Found (HTTP 404)" >&2; exit 1')
+    assert "repository itself could not be read" in side["error"]
+
+
+def test_an_empty_reply_is_unread(env, tmp_path):
+    write_stub(tmp_path / "bin", "gh", "exit 0\n")
+    side = _census(env)
+    assert side["present"] is False and "no content" in side["error"]
+
+
+def test_an_unread_census_is_grey_on_the_board(env, tmp_path):
+    from heart import dashboard
+    from heart.checks import no_run_census as nrc
+
+    side = _census_with_unreadable_file(env, tmp_path, "gh: HTTP 502")
+    rollup = nrc.aggregate([side], "2026-06-01T00:00:00+00:00")
+    assert rollup["errors"] == [{"repo": "RepoT", "error": side["error"]}]
+    section = dashboard._no_run_section(rollup["totals"], rollup["rows"], rollup["repos"])
+    assert section.state == dashboard.UNOBS and "1 unread" in section.summary
+    assert section.details == ["no_run.yaml could not be read: RepoT"]
+    assert "1 unread" in nrc.summary_line(rollup)
+
+
+def test_an_unread_census_is_never_not_applicable_to_monitoring(env, tmp_path):
+    """Only permanent rows reads "nothing to repair"; not with a file unread."""
+    from heart import dashboard, monitoring
+    from heart.checks import no_run_census as nrc
+
+    now = datetime.datetime(2026, 6, 1, 0, 1, tzinfo=datetime.timezone.utc)
+    ts = "2026-06-01T00:00:00+00:00"
+    permanent = nrc.build_sidecar("RepoP", "workspaces_test", "scripts:\n  - a/b   # by design\n", ts)
+    assert permanent["permanent"] == 1
+    unread = _census_with_unreadable_file(env, tmp_path, "gh: HTTP 502")
+
+    def coverage(*sides):
+        snapshot = {"ts": ts, "repos": {}, "no_run_census": nrc.aggregate(list(sides), ts)}
+        board = dashboard.build_board(snapshot, {"verdict": "green"}, now=now)
+        checks = monitoring.assess(board, snapshot, now=now, families=["no_run_census"],
+                                   repos=[])["checks"]
+        return next(c for c in checks if c["id"] == "no_run_census:coverage")["status"]
+
+    assert coverage(permanent) == "na"
+    assert coverage(permanent, unread) == "grey"

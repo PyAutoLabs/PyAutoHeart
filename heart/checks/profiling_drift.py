@@ -49,11 +49,16 @@ def scan_results(results_root: Path) -> dict[str, Any]:
     files_scanned = 0
     pinned_checked = 0
     findings: list[dict[str, Any]] = []
+    # Results nobody could read: they may hold drift. Monitoring reads `errors`
+    # as grey.
+    errors: list[dict[str, str]] = []
 
     for json_path in sorted(results_root.rglob("*.json")):
         try:
             data = json.loads(json_path.read_text())
-        except (json.JSONDecodeError, OSError):
+        except (ValueError, OSError):
+            errors.append({"file": str(json_path.relative_to(results_root)),
+                           "error": "result file could not be read"})
             continue
         if not isinstance(data, dict) or "pinned_drift" not in data:
             continue
@@ -86,6 +91,7 @@ def scan_results(results_root: Path) -> dict[str, Any]:
         "pinned_checked": pinned_checked,
         "drift_count": len(findings),
         "findings": findings,
+        **({"errors": errors} if errors else {}),
     }
 
 
@@ -124,6 +130,8 @@ def main(argv: list[str]) -> int:
     n_drift = summary["drift_count"]
     n_scanned = summary["files_scanned"]
     n_pinned = summary["pinned_checked"]
+    n_unread = len(summary.get("errors") or [])
+    unread = f", {n_unread} UNREAD" if n_unread else ""
     if not summary["observed"]:
         print(
             f"{glyph_warn()} {c_info('profiling_drift')} "
@@ -133,7 +141,13 @@ def main(argv: list[str]) -> int:
         print(
             f"{glyph_warn()} {c_info('profiling_drift')} "
             f"{c_warn(f'{n_drift} drifted result(s)')} "
-            f"{c_meta(f'({n_scanned} scanned)')}"
+            f"{c_meta(f'({n_scanned} scanned{unread})')}"
+        )
+    elif n_unread:
+        print(
+            f"{glyph_warn()} {c_info('profiling_drift')} "
+            f"{c_warn(f'{n_unread} result(s) UNREAD')} "
+            f"{c_meta(f'({n_scanned} others clean)')}"
         )
     else:
         print(

@@ -367,3 +367,32 @@ def test_the_link_is_the_page_of_the_run_not_its_api_address():
     api = "https://api.github.com/repos/x/y/actions/runs/7"
     d = rr.decide(None, None, dict(_run(), url=api, html_url="https://github.com/x/y/actions/runs/7"))
     assert d["url"] == "https://github.com/x/y/actions/runs/7"
+
+
+# --- a run list that could not be read is not "no runs" ----------------------
+def _gh(monkeypatch, returncode, stdout, stderr=""):
+    import subprocess
+    monkeypatch.setattr(rr.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
+        a, returncode, stdout, stderr))
+
+
+def test_a_refused_or_garbled_run_list_is_unavailable_not_no_runs(monkeypatch, capsys):
+    from heart import validate
+    ingests = []
+    monkeypatch.setattr(validate, "load", lambda: None)
+    monkeypatch.setattr(validate, "run", lambda *a, **k: ingests.append(a))
+    for reply in ((1, "", "HTTP 403: refused"), (1, "[]", "HTTP 502"), (0, "", ""), (0, "<html>", ""),
+                  (0, '{"message": "refused"}', ""), (0, '["x"]', "")):
+        _gh(monkeypatch, *reply)
+        assert rr.main([]) == 0
+        line = capsys.readouterr().out
+        assert "UNAVAILABLE" in line and "no-runs" not in line and reply[2] in line
+    assert ingests == []
+
+
+def test_an_empty_run_list_is_still_no_runs(monkeypatch, capsys):
+    from heart import validate
+    monkeypatch.setattr(validate, "load", lambda: None)
+    _gh(monkeypatch, 0, "[]")
+    assert rr.latest_run() is None
+    assert rr.main([]) == 0 and "no-runs" in capsys.readouterr().out

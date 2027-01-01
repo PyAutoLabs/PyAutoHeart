@@ -318,19 +318,47 @@ jobs:
         id: classify
         run: |
           python3 - <<'PY'
-          import json, os, pathlib
+          import json, os, pathlib, yaml
           state = pathlib.Path(os.environ["HEART_STATE_DIR"]) / "per-repo"
-          red, yellow = [], []
-          for f in sorted(state.glob("*.ci_status.json")):
-              d = json.loads(f.read_text())
-              if d.get("conclusion") not in (None, "", "success"):
+          red, yellow, unread = [], [], []
+          # Every repo the checks poll, not every file they left: a repo with no
+          # sidecar is one nobody looked at, and that is not green.
+          polled = sorted(e["name"] for group in
+                          yaml.safe_load(open("config/repos.yaml"))["repos"].values()
+                          for e in group)
+          if not polled:
+              raise SystemExit("config/repos.yaml names no repo to classify")
+
+          def evidence(kind, label):
+              for name in polled:
+                  try:
+                      d = json.loads((state / f"{name}.{kind}.json").read_text())
+                      problem = "not a record" if not isinstance(d, dict) else d.get("error")
+                  except FileNotFoundError:
+                      problem = "the check left no record"
+                  except ValueError:
+                      problem = "the check left an unreadable record"
+                  if problem:
+                      unread.append(f"- {name}: {label} could not be read ({problem})")
+                  else:
+                      yield {**d, "name": name}
+
+          for d in evidence("ci_status", "CI"):
+              if not d.get("conclusion") and d.get("status"):
+                  # Not finished is not green, and not red either. `rollup` in
+                  # heart/checks/ci_status.py also says "in_progress" when a
+                  # workflow the group requires has no run on main, or its green
+                  # run is on an older commit: that stays unread until it runs
+                  # on HEAD. Only a repo whose group requires no workflow can
+                  # have no status at all: no runs on main, nothing to wait for.
+                  unread.append(f"- {d['name']}: CI has no conclusion yet ({d['status']})")
+              elif d.get("conclusion") not in (None, "", "success"):
                   line = f"- **{d['name']}**: CI {d.get('conclusion')} ({d.get('workflow','?')})"
                   if d.get("url"):
                       line += f" — [failing run]({d['url']})"
                   red.append(line)
-          for f in sorted(state.glob("*.open_prs.json")):
-              d = json.loads(f.read_text())
-              age = d.get("max_age_days", 0)
+          for d in evidence("open_prs", "open PRs"):
+              age = d.get("max_age_days") or 0
               if d.get("open_count", 0) and age >= 30:
                   red.append(f"- **{d['name']}**: open PR {age}d old (>30d)")
               elif d.get("open_count", 0) and age >= 7:
@@ -341,18 +369,23 @@ jobs:
               lines += ["## 🔴 Red", *red, ""]
           if yellow:
               lines += ["## 🟡 Yellow", *yellow, ""]
-          if not red and not yellow:
+          if unread:
+              lines += ["## ⚪ Not known", *unread, ""]
+          if not red and not yellow and not unread:
               lines += ["✅ All cloud checks green (CI passing, no stale PRs)."]
           body = "\n".join(lines)
           pathlib.Path("/tmp/heart_health_body.md").write_text(body + "\n")
-          status = "red" if red else ("yellow" if yellow else "green")
+          # "unread" neither opens an issue nor closes one: a query that failed
+          # or a run still going is no news, bad or good.
+          status = ("red" if red else "yellow" if yellow else
+                    "unread" if unread else "green")
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
               out.write(f"status={status}\n")
           print(body)
           PY
 
       - name: Open or update [heart-health] tracking issue
-        if: steps.classify.outputs.status != 'green'
+        if: steps.classify.outputs.status == 'red' || steps.classify.outputs.status == 'yellow'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

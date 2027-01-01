@@ -490,6 +490,12 @@ budgets:
       reason: compiles the JAX gradients of mass profiles
   script_s: 60            # approved 2026-11-29
   gate_s: 480             # proposed — pick at /prm (300 / 480 / 600)
+  # A workflow with its own limit, by its display name.
+  gate_limits:
+    - repo: PyAutoHeart
+      workflow: Workspace Smoke
+      limit_s: 1800       # approved 2027-01-01 that it has its own; the value is proposed
+      reason: the daily sweep of every workspace script, which cannot fit in gate_s
   import_s: 2.5           # proposed — pick at /prm (2.0 / 2.5 / 3.0)
   leave_factor: 0.8       # leave over_budget only below 0.8 x budget
   absent_reads: 3         # an over_budget row with no measurement today stays
