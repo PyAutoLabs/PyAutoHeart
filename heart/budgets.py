@@ -58,12 +58,13 @@ WITHIN = "within"
 EXEMPT = "exempt"
 
 # Fallback when config/repos.yaml has no `budgets:` block; kept in sync with
-# the YAML, except `unit_test_files`: library names belong in the config only.
+# the YAML, except `unit_test_files` and `gate_limits`: repo names belong in the config only.
 DEFAULT_BUDGETS: dict[str, Any] = {
     "unit_test_s": 5.0,
     "unit_test_files": [],
     "script_s": 60.0,
     "gate_s": 480.0,
+    "gate_limits": [],
     "import_s": 2.5,
     "leave_factor": 0.8,
     "absent_reads": 3,
@@ -78,6 +79,7 @@ DEFAULT_BUDGETS: dict[str, Any] = {
 _NUMERIC_KEYS = ("unit_test_s", "script_s", "gate_s", "import_s", "leave_factor")
 _EXEMPT_KEYS = {"id", "reason", "since"}
 _UNIT_FILE_KEYS = {"repo", "path", "limit_s", "reason"}
+_GATE_LIMIT_KEYS = {"repo", "workflow", "limit_s", "reason"}
 ID_PREFIXES = ("unit:", "import:", "script:", "gate:")
 
 
@@ -114,32 +116,45 @@ def _number(key: str, value: Any) -> float | None:
     return float(value)
 
 
-def _unit_test_files(entries: Any) -> list[dict[str, Any]]:
-    """The checked ``unit_test_files`` list: test files with their own limit."""
+def _own_limits(block_key: str, keys: set[str], name_key: str, entries: Any) -> list[dict[str, Any]]:
+    """A checked list of rows with their own limit: each a repo, a name, a limit and a reason."""
     entries = entries or []
     if not isinstance(entries, list):
-        raise BudgetConfigError("budgets.unit_test_files must be a list")
+        raise BudgetConfigError(f"budgets.{block_key} must be a list")
     out: list[dict[str, Any]] = []
     for i, item in enumerate(entries):
-        where = f"budgets.unit_test_files[{i}]"
+        where = f"budgets.{block_key}[{i}]"
         if not isinstance(item, dict):
             raise BudgetConfigError(f"{where} must be a mapping")
-        if set(item) != _UNIT_FILE_KEYS:
+        if set(item) != keys:
             raise BudgetConfigError(
-                f"{where} must have exactly the keys {', '.join(sorted(_UNIT_FILE_KEYS))}")
-        for key in ("repo", "path", "reason"):
+                f"{where} must have exactly the keys {', '.join(sorted(keys))}")
+        for key in ("repo", name_key, "reason"):
             if not isinstance(item[key], str) or not item[key].strip():
                 raise BudgetConfigError(f"{where}.{key} must be a non-empty string")
-        if not item["path"].endswith((".py", "/")):
-            raise BudgetConfigError(
-                f"{where}.path {item['path']!r} must be one .py file, or a folder ending in /")
-        limit = _number(f"unit_test_files[{i}].limit_s", item["limit_s"])
+        limit = _number(f"{block_key}[{i}].limit_s", item["limit_s"])
         if limit is None:
             raise BudgetConfigError(f"{where}.limit_s must be a number")
-        if any((e["repo"], e["path"]) == (item["repo"], item["path"]) for e in out):
-            raise BudgetConfigError(f"{where} repeats {item['repo']} {item['path']}")
+        if any((e["repo"], e[name_key]) == (item["repo"], item[name_key]) for e in out):
+            raise BudgetConfigError(f"{where} repeats {item['repo']} {item[name_key]}")
         out.append({**item, "limit_s": limit})
     return out
+
+
+def _unit_test_files(entries: Any) -> list[dict[str, Any]]:
+    """The checked ``unit_test_files`` list: test files with their own limit."""
+    out = _own_limits("unit_test_files", _UNIT_FILE_KEYS, "path", entries)
+    for i, item in enumerate(out):
+        if not item["path"].endswith((".py", "/")):
+            raise BudgetConfigError(
+                f"budgets.unit_test_files[{i}].path {item['path']!r} must be one .py file, "
+                "or a folder ending in /")
+    return out
+
+
+def _gate_limits(entries: Any) -> list[dict[str, Any]]:
+    """The checked ``gate_limits`` list: workflows with their own limit."""
+    return _own_limits("gate_limits", _GATE_LIMIT_KEYS, "workflow", entries)
 
 
 def validate(block: Any) -> dict[str, Any]:
@@ -179,6 +194,8 @@ def validate(block: Any) -> dict[str, Any]:
         out["release_execution"] = list(rel)
     if "unit_test_files" in block:
         out["unit_test_files"] = _unit_test_files(block["unit_test_files"])
+    if "gate_limits" in block:
+        out["gate_limits"] = _gate_limits(block["gate_limits"])
     if "exempt" in block:
         exempt = block["exempt"] or []
         if not isinstance(exempt, list):
@@ -238,16 +255,30 @@ def _covers(entry: dict[str, Any], rid: str) -> bool:
 
 
 def budget_s(rid: str, kind: str, budgets: dict[str, Any]) -> float | None:
-    """The limit of one row: its kind's, or that of its test file if it has one.
+    """The limit of one row: its kind's, or that of its test file or workflow if it has one.
 
     The longest matching path wins, so a file can differ from its folder. A kind
-    which is switched off stays off for every file.
+    which is switched off stays off for every file and workflow.
     """
     budget = _as_float(budgets.get(KIND_KEYS.get(kind, "")))
+    if budget is not None and kind == "gate":
+        return next((e["limit_s"] for e in budgets.get("gate_limits") or []
+                     if _gate_row(e) == rid), budget)
     if budget is None or kind != "unit":
         return budget
     own = [e for e in budgets.get("unit_test_files") or [] if _covers(e, rid)]
     return max(own, key=lambda e: len(e["path"]))["limit_s"] if own else budget
+
+
+def _gate_row(entry: dict[str, Any]) -> str:
+    return row_id("gate", entry["repo"], entry["workflow"])
+
+
+def gate_limit_list(budgets: dict[str, Any],
+                    seen_ids: set[str] | None = None) -> list[dict[str, Any]]:
+    """The board's list of workflows with their own limit, each with ``matched``."""
+    return [{**e, "matched": _gate_row(e) in (seen_ids or ())}
+            for e in budgets.get("gate_limits") or []]
 
 
 def unit_file_list(budgets: dict[str, Any],

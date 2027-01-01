@@ -1920,6 +1920,7 @@ def _budget_block(ct: dict, st: dict, ut: dict) -> dict:
             **{k: bud.get(k) for k in ("unit_test_s", "script_s", "gate_s",
                                        "import_s", "leave_factor", "absent_reads")},
             "unit_test_files": _budgets.unit_file_list(bud, row_ids),
+            "gate_limits": _budgets.gate_limit_list(bud, row_ids),
             "top_n": top_n,
             "complete": complete,
         },
@@ -1969,13 +1970,15 @@ def _html_over_budget(performance: dict | None) -> str:
                        if budget.get(k) is not None)
     if limits:
         body += f"<p>{_html.escape('budgets: ' + limits + ' (advisory; never a readiness input)')}</p>"
-    own = [e for e in budget.get("unit_test_files") or [] if isinstance(e, dict)]
-    if own:
-        body += ("<p>Test files with their own limit</p><ul class=\"det\">" + "".join(
-            f"<li>{_html.escape(str(e.get('repo')))} {_html.escape(str(e.get('path')))}: "
-            f"{_dur(e.get('limit_s'))}, {_html.escape(str(e.get('reason')))}"
-            f"{'' if e.get('matched', True) else ' (matches no row today)'}</li>"
-            for e in own) + "</ul>")
+    for key, name, title in (("unit_test_files", "path", "Test files"),
+                             ("gate_limits", "workflow", "Workflows")):
+        own = [e for e in budget.get(key) or [] if isinstance(e, dict)]
+        if own:
+            body += (f"<p>{title} with their own limit</p><ul class=\"det\">" + "".join(
+                f"<li>{_html.escape(str(e.get('repo')))} {_html.escape(str(e.get(name)))}: "
+                f"{_dur(e.get('limit_s'))}, {_html.escape(str(e.get('reason')))}"
+                f"{'' if e.get('matched', True) else ' (matches no row today)'}</li>"
+                for e in own) + "</ul>")
     if exempt:
         body += ("<p>Exempt</p><ul class=\"det\">" + "".join(
             f"<li>{_html.escape(str(e.get('id')))}: {_html.escape(str(e.get('reason')))}"
